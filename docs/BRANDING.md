@@ -8,13 +8,15 @@ Everything is in `base/pkg/teknix-branding`.
 - `logo.txt`: the wordmark doubled, 94x14. Screensaver, `omarchy-show-logo`.
 - `icon.txt`: a handheld with TX on its screen, 44x19. The About box.
 - `logo.svg`, `wordmark.path`: the wordmark as pixels, for the desktop's startup screen.
+- `backgrounds/`, `backgrounds.list`: the theme wallpapers, made by `make-backgrounds.py <copy of /usr/share/omarchy/themes>`.
+  Run it again when Omarchy adds a theme: a new theme keeps its Omarchy wallpaper until then.
 
 To change the art, edit the glyphs in `make-art.py`, run it, and commit the outputs.
 
 ## How it reaches the desktop
 Omarchy's packages put their name back on every upgrade: `omarchy-settings` rewrites `/etc/os-release` from its
 install script. So `teknix-rebrand` runs from a pacman hook (`95-teknix-rebrand.hook`) after every transaction that
-installs or upgrades `omarchy`, `omarchy-settings` or `teknix-branding`. Running it again changes nothing.
+installs or upgrades `omarchy`, `omarchy-settings`, `omarchy-themes-backgrounds` or `teknix-branding`. Running it again changes nothing.
 
 | Where | What it changes |
 |---|---|
@@ -24,6 +26,7 @@ installs or upgrades `omarchy`, `omarchy-settings` or `teknix-branding`. Running
 | Bar menu button | a "T" in the bar's font in place of Omarchy's glyph |
 | About box | OS line "TekNix <version>"; the line under it shows the device (`/etc/teknix/board.conf`) |
 | Desktop startup screen | the wordmark, shaded from the theme's accent colour |
+| Theme wallpapers | the 21 "omarchy" wallpapers: TekNix's wordmark in the theme's accent on its background (colors.toml); rose-pine's plants picture keeps its plants |
 
 If Omarchy changes the layout of a file the script edits, the script says so and leaves that file alone, so a
 change upstream never breaks the desktop.
