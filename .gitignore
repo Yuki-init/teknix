@@ -1,0 +1,17 @@
+# Never publish: device backups (partition dumps, Wi-Fi passwords, nvdata), keys, built images, per-device data.
+/out/
+/work/
+*.img
+*.ext4
+*.tar.gz
+*.tar.zst
+*.zip
+*.flac
+*.key
+*_ed25519
+# Proprietary firmware never belongs here: boards say where to stage it, outside the repo.
+*_hdr.bin
+WIFI_RAM_CODE*
+aw87*_acf.bin
+# Personal content: ROMs, BIOS, saves
+/personal/
