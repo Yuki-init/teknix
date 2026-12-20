@@ -7,7 +7,8 @@
 # - New Omarchy migrations are listed, never run: read them, then run `omarchy-migrate` as alarm if wanted.
 # Still to come (docs/PLAN.md "Updates"): the [teknix] repo, a snapshot first, and the board's boot step.
 set -uo pipefail
-. /etc/teknix/board.conf 2>/dev/null || true
+# board.conf also holds build settings; read only the device name, without set -u
+BOARD_NAME=$(set +u; . /etc/teknix/board.conf >/dev/null 2>&1; echo "${BOARD_NAME:-}")
 echo "== TekNix update on ${BOARD_NAME:-this device}, $(date '+%F %H:%M')"
 ignored=" $(sed -n 's/^IgnorePkg *= *//p' /etc/pacman.conf | tr '\n' ' ') "
 for p in gamescope mangohud; do
