@@ -1,6 +1,9 @@
 # desktop profile hooks for builder/build-image.sh: Omarchy's Hyprland desktop.
 
 user_setup() {
+  # Omarchy's default keyring (no password, as its installer makes it): without it the first app that stores a
+  # secret asks for a new keyring password at every desktop start
+  as_alarm bash /usr/share/omarchy/install/user/default-keyring.sh
   # Omarchy's own install path for a new user without a session (as its ISO does): xdg dirs, browser, theme
   as_alarm OMARCHY_SETUP_CONTEXT=iso-chroot omarchy-provision-user --first-install > "$OUT/omarchy.log" 2>&1 \
     || echo "omarchy-provision-user: exit $? (log: ${OUT#"$T"/}/omarchy.log)"

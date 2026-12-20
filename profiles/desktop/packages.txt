@@ -1,4 +1,5 @@
 # desktop profile: Omarchy's Hyprland desktop and the apps it ships, from [omarchy].
+# owe (wallpaper engine): Omarchy's first-run enables its owed.service and repeats at every login until it can.
 adwaita-cursors
 adwaita-fonts
 adwaita-icon-theme
@@ -77,3 +78,4 @@ xdg-desktop-portal-gtk
 xdg-desktop-portal-hyprland
 xdg-terminal-exec
 zoxide
+owe

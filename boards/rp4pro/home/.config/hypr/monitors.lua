@@ -38,4 +38,8 @@
 
 -- RP4 Pro: the built-in panel is 750x1334 portrait, mounted sideways -> landscape 1334x750.
 -- micro-HDMI mirrors this panel (rp4-hdmi); USB-C DP (DP-1) is a monitor of its own.
-hl.monitor({ output = "DSI-1", mode = "750x1334@60", position = "0x0", scale = 1, transform = 3 })
+-- Scale 1.5 (an 889x500 desktop): the panel is 326 ppi, so scale 1 makes the bar about 2 mm tall, and 2 leaves a
+-- 667x375 desktop where menus and dialogs don't fit. Hyprland only allows scales that divide 750x1334 exactly (1 and 2)
+-- unless its scale checks are off.
+hl.config({ debug = { disable_scale_checks = true } })
+hl.monitor({ output = "DSI-1", mode = "750x1334@60", position = "0x0", scale = 1.5, transform = 3 })

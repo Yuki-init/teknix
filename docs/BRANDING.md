@@ -21,7 +21,7 @@ installs or upgrades `omarchy`, `omarchy-settings` or `teknix-branding`. Running
 | `/etc/os-release`, `/etc/issue` | TekNix, version from the package |
 | Screensaver, About box | Omarchy's logo.txt/icon.txt, and each user's copy while it is still Omarchy's (custom art stays) |
 | Menus, bar, notifications, setup tips | "Omarchy" -> "TekNix" in all 50 translations: text values only, never lookup keys or plugin authors |
-| Bar menu button | the text "TekNix" in place of Omarchy's glyph |
+| Bar menu button | a "T" in the bar's font in place of Omarchy's glyph |
 | About box | OS line "TekNix <version>"; the line under it shows the device (`/etc/teknix/board.conf`) |
 | Desktop startup screen | the wordmark, shaded from the theme's accent colour |
 
@@ -37,5 +37,4 @@ change upstream never breaks the desktop.
 
 ## Still to do
 - Handheld mode (ES-DE) splash and theme; boot splash on the U-Boot boards.
-- Check the bar button's size and the startup screen on a device: on the RP4 Pro (2026-12-20) the bar's menu button
-  looks very small.
+- Check the startup screen on a device.
