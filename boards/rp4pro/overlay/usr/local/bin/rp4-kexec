@@ -1,0 +1,35 @@
+#!/bin/sh
+# rp4-kexec: status | enable | disable | confirm
+# Controls the boot_b initramfs loader that kexecs the kernel named in /boot/rp4-kexec.conf.
+# State lives on RP4BOOT/rp4-kexec (see build/initramfs-m3/init, kexec_next).
+M=/run/rp4-kexec-boot; KX=$M/rp4-kexec; ID=/proc/device-tree/chosen/rp4,kexec-id
+mnt() {
+  dev=$(blkid -t PARTLABEL=RP4BOOT -o device 2>/dev/null | head -1)
+  [ -n "$dev" ] || dev=$(blkid -t LABEL=RP4BOOT -o device 2>/dev/null | head -1)
+  [ -n "$dev" ] || { echo "rp4-kexec: no RP4BOOT partition" >&2; exit 1; }
+  mkdir -p $M; mountpoint -q $M || mount -t vfat -o rw,noatime "$dev" $M || exit 1
+  mkdir -p $KX
+}
+fin() { sync; umount $M 2>/dev/null; }
+[ "$(id -u)" = 0 ] || { echo "rp4-kexec: run as root" >&2; exit 1; }
+case "$1" in
+  status)
+    mnt
+    if [ -e $ID ]; then echo "this boot: kexec'd (id $(tr -d '\0' < $ID)), kernel $(uname -r)"
+    else echo "this boot: direct from boot_b, kernel $(uname -r)"; fi
+    if [ -f /boot/rp4-kexec.conf ]; then echo "config: $(grep -E '^(KERNEL|INITRD|DTB)=' /boot/rp4-kexec.conf | tr '\n' ' ')"
+    else echo "config: none (/boot/rp4-kexec.conf missing), loader idle"; fi
+    if [ -f $KX/disabled ]; then echo "state: DISABLED - $(cat $KX/disabled)"; else echo "state: enabled"; fi
+    [ -f $KX/pending ] && echo "pending: $(cat $KX/pending)"
+    [ -f $KX/last-ok ] && echo "last ok: $(cat $KX/last-ok)"
+    [ -f $KX/failures.log ] && { echo "recent failures:"; tail -3 $KX/failures.log; }
+    fin ;;
+  enable)  mnt; rm -f $KX/disabled; fin; echo "rp4-kexec: enabled (takes effect next boot)" ;;
+  disable) mnt; echo "$(date '+%F %T') disabled with rp4-kexec disable" > $KX/disabled; fin
+           echo "rp4-kexec: disabled (next boot stays on the boot_b kernel)" ;;
+  confirm) # run by rp4-kexec-confirm.service once a kexec'd boot reaches multi-user
+    [ -e $ID ] || exit 0
+    mnt; rm -f $KX/pending
+    echo "$(date '+%F %T') $(uname -r) id $(tr -d '\0' < $ID)" > $KX/last-ok; fin ;;
+  *) echo "usage: rp4-kexec status|enable|disable" >&2; exit 2 ;;
+esac

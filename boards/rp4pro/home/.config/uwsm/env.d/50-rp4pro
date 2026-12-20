@@ -1,0 +1,7 @@
+# Retroid Pocket 4 Pro (Mali-G77 MC9, mediatek-drm): session environment for Hyprland under uwsm.
+# uwsm does not source /etc/profile.d, so pull the Valkyrie GL setup in directly: Valkyrie's
+# GL/EGL/GBM in /opt/valkyrie-gl knows the Mali-G77 (Arch mesa falls back to llvmpipe here).
+[ -r /etc/profile.d/valkyrie-gl.sh ] && . /etc/profile.d/valkyrie-gl.sh
+# Display controller = mediatek-drm (card1); panfrost (card0) only renders.
+export AQ_DRM_DEVICES=/dev/dri/card1
+export LIBSEAT_BACKEND=seatd

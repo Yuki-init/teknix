@@ -1,0 +1,10 @@
+#!/bin/bash
+# "Update System (TekNix)" launcher entry: runs teknix-update.service (root, allowed for alarm by polkit) and shows
+# its output.
+journalctl -f -n0 -o cat -u teknix-update.service & j=$!
+sleep 0.5
+systemctl start teknix-update.service; rc=$?
+sleep 1; kill $j 2>/dev/null
+echo
+[ $rc = 0 ] && echo "Update finished." || echo "Update failed (see above, or: journalctl -u teknix-update)."
+read -rp "Press Enter to close. " _

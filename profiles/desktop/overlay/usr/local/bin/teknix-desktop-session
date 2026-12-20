@@ -1,0 +1,8 @@
+#!/bin/sh
+# Desktop mode: Omarchy (Hyprland under uwsm, as Omarchy's own omarchy.desktop session) as user alarm.
+# Started by teknix-desktop.service on tty1 (the handheld/desktop mode switch stays ours, not greetd).
+# Log: /tmp/teknix-desktop.log. The board's GPU/display environment: ~/.config/uwsm/env.d/50-<board>.
+export LANG=en_US.UTF-8
+cd "$HOME"
+# Same command as /usr/share/omarchy/default/wayland-sessions/omarchy.desktop
+exec uwsm start -g -1 -e -D Hyprland hyprland.desktop

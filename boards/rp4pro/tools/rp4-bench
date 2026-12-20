@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Run one game under RetroArch + MangoHud logging, sampling clocks/temps/battery. Run as root (systemd-run).
+Usage: rp4-bench RUN_NAME CORE.so OPT_FILE(or -) ROM [core_option=value ...] [--ra key=value ...]
+Uses copies of retroarch.cfg and the core options: the user's own settings are not written."""
+import glob, json, os, re, shutil, signal, subprocess, sys, time
+name, core, opt, rom, *rest = sys.argv[1:]
+H = "/home/alarm"; RA = H + "/.config/retroarch"; D = f"{H}/bench/{name}"
+os.makedirs(D)
+coreopts, raopts, cur = {}, {}, None
+cur = coreopts
+for a in rest:
+    if a == "--ra": cur = raopts; continue
+    k, v = a.split("=", 1); cur[k] = v
+def setkv(text, kv):
+    for k, v in kv.items():
+        line = f'{k} = "{v}"'
+        text, n = re.subn(rf'(?m)^{re.escape(k)}\s*=.*$', lambda m: line, text)
+        if not n: text = text.rstrip("\n") + "\n" + line + "\n"
+    return text
+otext = open(opt).read() if opt != "-" else ""
+open(D + "/core.opt", "w").write(setkv(otext, coreopts))
+raopts = {"config_save_on_exit": "false", "global_core_options": "true", "core_options_path": D + "/core.opt",
+          "game_specific_options": "false", "network_cmd_enable": "true", **raopts}
+open(D + "/retroarch.cfg", "w").write(setkv(open(RA + "/retroarch.cfg").read(), raopts))
+esde = int(subprocess.check_output(["pgrep", "-x", "es-de"]).split()[0])
+env = dict(x.split("=", 1) for x in open(f"/proc/{esde}/environ").read().split("\0") if "=" in x)
+env.update(MANGOHUD="1", MANGOHUD_CONFIG=f"fps_only,font_size=18,output_folder={D},autostart_log=1,log_interval=0")
+rd = lambda p: open(p).read().strip()
+def rdi(p):
+    try: return int(rd(p))
+    except Exception: return None
+def vkbuild():
+    import hashlib; return hashlib.sha256(open("/usr/lib/libvulkan_valkyrie.so", "rb").read()).hexdigest()[:12]
+meta = dict(name=name, core=core, rom=os.path.basename(rom), core_options=coreopts, ra_options=raopts, kernel=os.uname().release,
+            valkyrie=vkbuild(), start=time.time())
+zones = {rd(z + "/type"): z + "/temp" for z in glob.glob("/sys/class/thermal/thermal_zone*")}
+GPU = "/sys/class/devfreq/13000000.mali"; BAT = "/sys/class/power_supply/battery"
+POL = {c: f"/sys/devices/system/cpu/cpufreq/policy{c}/scaling_cur_freq" for c in (0, 4, 7)}
+def stat():
+    out = []
+    for l in open("/proc/stat"):
+        if re.match(r"cpu\d", l):
+            v = list(map(int, l.split()[1:9])); out.append((sum(v), v[3] + v[4]))
+    return out
+shutil.chown(D, "alarm", "alarm")
+for f in os.listdir(D): shutil.chown(f"{D}/{f}", "alarm", "alarm")
+os.kill(esde, signal.SIGSTOP)          # ES-DE must not react to the gamepad while the game runs
+p = None
+def stop(*_):
+    # ask RetroArch to quit cleanly (MangoHud and the core then close their files)
+    if p and p.poll() is None:
+        import socket
+        for _ in range(2):             # quit_press_twice
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"QUIT", ("127.0.0.1", 55355)); time.sleep(0.6)
+        signal.signal(signal.SIGALRM, lambda *_: p.poll() is None and p.kill()); signal.alarm(8)
+signal.signal(signal.SIGTERM, stop); signal.signal(signal.SIGINT, stop)
+try:
+    p = subprocess.Popen(["retroarch", "--verbose", "--log-file", D + "/retroarch.log", "-c", D + "/retroarch.cfg", "-L", core, rom],
+        env=env, cwd=H, user="alarm", group="alarm", extra_groups=os.getgrouplist("alarm", 1000),
+        stdout=open(D + "/stdout.log", "w"), stderr=subprocess.STDOUT)
+    prev = stat()
+    with open(D + "/samples.csv", "w") as f:
+        print("t,gpu_mhz,cpu0_mhz,cpu4_mhz,cpu7_mhz," + ",".join(f"load{i}" for i in range(8)) + ",gpu_c,cpu_c,board_c,batt_mv,batt_ma", file=f)
+        while p.poll() is None:
+            time.sleep(1); now = stat()
+            load = [round(100 * (1 - (b[1] - a[1]) / max(1, b[0] - a[0]))) for a, b in zip(prev, now)]; prev = now
+            T = {k: (rdi(v) or 0) / 1000 for k, v in zones.items()}
+            row = [round(time.time(), 2), (rdi(GPU + "/cur_freq") or 0) // 10**6, *[(rdi(POL[c]) or 0) // 1000 for c in POL], *load,
+                   max(v for k, v in T.items() if k.startswith("gpu")), max(v for k, v in T.items() if k.startswith("cpu")),
+                   T.get("board-thermal"), (rdi(BAT + "/voltage_now") or 0) // 1000, (rdi(BAT + "/current_now") or 0) // 1000]
+            print(*row, sep=",", file=f, flush=True)
+finally:
+    os.kill(esde, signal.SIGCONT)
+    meta.update(end=time.time(), exit=p.poll() if p else None); json.dump(meta, open(D + "/meta.json", "w"), indent=1)
+    subprocess.run(["dmesg", "--since", f"@{int(meta['start'])}"], stdout=open(D + "/dmesg.log", "w"), stderr=subprocess.DEVNULL)
+    subprocess.run(["chown", "-R", "alarm:alarm", D]); os.sync()

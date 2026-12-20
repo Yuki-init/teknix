@@ -36,6 +36,6 @@ change upstream never breaks the desktop.
 - Omarchy's MIT licence and plugin authorship stay as they are.
 
 ## Still to do
-- The image builder must install `/etc/teknix/board.conf` for the About box's device line, and set the hostname.
 - Handheld mode (ES-DE) splash and theme; boot splash on the U-Boot boards.
-- Check the bar button's size and the startup screen on a device.
+- Check the bar button's size and the startup screen on a device: on the RP4 Pro (2026-12-20) the bar's menu button
+  looks very small.

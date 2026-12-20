@@ -1,0 +1,13 @@
+[Unit]
+Description=RP4 Pro micro-HDMI hotplug (FPGA power, panel backlight)
+After=systemd-modules-load.service
+
+[Service]
+ExecStart=/usr/local/bin/rp4-hdmi daemon
+ExecStopPost=/usr/local/bin/rp4-hdmi off
+ExecStopPost=/usr/local/bin/rp4-hdmi panel on
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

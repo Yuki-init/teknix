@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Handheld Mode (ES-DE)
+Comment=Leave the desktop for gamescope + ES-DE
+Exec=/usr/local/bin/teknix-mode handheld
+Icon=input-gaming
+Categories=Game;

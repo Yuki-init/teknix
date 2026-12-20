@@ -1,0 +1,3 @@
+# Our builds for the desktop profile (recipes in base/pkg, built into out/pkg).
+# name              recipe (base/pkg/...)
+wvkbd               wvkbd

@@ -1,0 +1,8 @@
+// RP4 Pro: default module list, with the SoC's marketing name for the CPU line
+{
+  "modules": [
+    "title", "separator", "os", "host", "kernel", "uptime", "packages", "shell", "display", "wm", "terminal",
+    { "type": "cpu", "format": "MediaTek Dimensity 1100 ({cores-logical}) @ {freq-max}" },
+    "gpu", "memory", "disk", "battery", "break", "colors"
+  ]
+}

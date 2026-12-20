@@ -1,0 +1,11 @@
+[Unit]
+Description=TekNix: tap the power button to suspend (/usr/local/bin/teknix-powerkey)
+After=systemd-logind.service
+
+[Service]
+ExecStart=/usr/local/bin/teknix-powerkey
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

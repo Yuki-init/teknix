@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""rp4-ab PREFIX SCALE SECONDS MIN_BATT_MV CONFIG...  (CONFIG = name:min_freq_mhz:polling_ms)
+Replays the save state once per CONFIG, in the order given, with no input. GPU settings are restored at the end."""
+import glob, json, os, signal, socket, subprocess, sys, time
+prefix, scale, secs, minmv, *cfgs = sys.argv[1:]; secs = float(secs)
+G = "/sys/class/devfreq/13000000.mali/"; ROM = "/home/alarm/ROMs/psp/Project Diva Extend (ISO).iso"
+rd = lambda p: open(p).read()
+def wr(p, v): open(p, "w").write(str(v))
+def setgpu(minmhz, poll): wr(G + "min_freq", int(minmhz) * 10**6); wr(G + "polling_interval", poll)
+def mv(): return int(rd("/sys/class/power_supply/battery/voltage_now")) // 1000
+def ra(cmd): socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(cmd.encode(), ("127.0.0.1", 55355))
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(1)); p = None
+try:
+    for i, c in enumerate(cfgs):
+        if mv() < int(minmv): print("battery low, stopping", mv(), flush=True); break
+        name, minf, poll = c.split(":"); run = f"{prefix}-{i:02d}-{name}"; d = f"/home/alarm/bench/{run}"
+        setgpu(minf, poll); print(run, "start", mv(), "mV", flush=True)
+        p = subprocess.Popen(["/usr/local/bin/rp4-bench", run, "/usr/lib/libretro/ppsspp_libretro.so", "-", ROM,
+            f"ppsspp_internal_resolution={scale}", "ppsspp_force_lag_sync=enabled"])
+        time.sleep(11); t0 = rd(G + "trans_stat"); ra("LOAD_STATE"); tl = time.time()
+        child = int(subprocess.check_output(["pgrep", "-P", str(p.pid)]).split()[0])
+        with open(d + "/io.csv", "w", buffering=1) as f:
+            print("t,rchar,gpu_mhz", file=f)
+            while time.time() - tl < secs and p.poll() is None:
+                try: rc = rd(f"/proc/{child}/io").split("\n")[0].split()[1]
+                except OSError: break
+                print(round(time.time(), 3), rc, int(rd(G + "cur_freq")) // 10**6, sep=",", file=f); time.sleep(0.05)
+        t1 = rd(G + "trans_stat"); alive = p.poll() is None
+        if alive: p.terminate()
+        p.wait(40)
+        csvs = [x for x in glob.glob(d + "/retroarch_*.csv") if "summary" not in x]
+        json.dump(dict(config=c, scale=scale, load_epoch=tl, secs=secs, finished=alive, log_birth=[os.stat(x).st_ctime for x in csvs],
+            trans_before=t0, trans_after=t1, mv=mv()), open(d + "/ab.json", "w"))
+        print(run, "done", "ok" if alive else "ENDED EARLY", flush=True); time.sleep(4)
+finally:
+    setgpu(350, 50)
+    if p and p.poll() is None: p.terminate()
+    subprocess.run(["pkill", "-CONT", "-x", "es-de"])

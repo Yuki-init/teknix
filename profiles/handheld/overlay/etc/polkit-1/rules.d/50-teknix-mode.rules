@@ -1,0 +1,9 @@
+// teknix-mode: user alarm may switch between handheld and desktop mode (start, stop or restart of these two units).
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "alarm" &&
+        ["teknix-desktop.service", "teknix-handheld.service"].indexOf(action.lookup("unit")) >= 0 &&
+        ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+});

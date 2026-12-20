@@ -1,0 +1,12 @@
+#!/bin/sh
+# Switch between handheld mode (gamescope + ES-DE) and desktop mode (Omarchy's Hyprland).
+# Usage: teknix-mode desktop | handheld | status
+# Called from ES-DE (~/ROMs/tools/Desktop Mode.sh), the desktop's app launcher (teknix-handheld.desktop) and board
+# dock detection. alarm may start the two units without a password (/etc/polkit-1/rules.d/50-teknix-mode.rules). The
+# units conflict, so starting one ends the other's session (including the caller): hence --no-block.
+case "$1" in
+desktop)  exec systemctl start --no-block teknix-desktop.service ;;
+handheld) exec systemctl start --no-block teknix-handheld.service ;;
+status)   systemctl is-active -q teknix-desktop && echo desktop || { systemctl is-active -q teknix-handheld && echo handheld || echo none; } ;;
+*)        echo "usage: $0 desktop|handheld|status" >&2; exit 2 ;;
+esac

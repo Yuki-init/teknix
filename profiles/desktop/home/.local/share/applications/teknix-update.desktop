@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Update System (TekNix)
+Comment=pacman -Syu without Omarchy's migrations; keeps TekNix's own builds
+Exec=xdg-terminal-exec /usr/local/bin/teknix-update-terminal
+Icon=system-software-update
+Categories=System;

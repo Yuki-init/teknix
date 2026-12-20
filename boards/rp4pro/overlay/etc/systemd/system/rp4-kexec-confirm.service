@@ -1,0 +1,12 @@
+[Unit]
+Description=Confirm a good kexec boot (rp4-kexec)
+# Only on a boot that came through the boot_b loader's kexec
+ConditionPathExists=/proc/device-tree/chosen/rp4,kexec-id
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rp4-kexec confirm
+
+[Install]
+WantedBy=multi-user.target

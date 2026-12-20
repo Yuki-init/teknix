@@ -1,0 +1,22 @@
+#!/bin/bash
+# Desktop mode (Omarchy): the built-in panel (DSI-1) is off while a USB-C monitor (DP-*) is active, and back on when
+# it goes away. Omarchy only does this for a laptop with its lid shut; the RP4 has no lid, so this drives the same
+# Omarchy toggle (omarchy-hyprland-monitor-internal: flag internal-monitor-disable, kept by the monitor panel).
+# Started from ~/.config/hypr/autostart.lua. micro-HDMI is a hardware mirror of DSI-1, so it keeps the panel on.
+sock="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+
+sync() {
+  if hyprctl monitors -j 2>/dev/null | jq -e 'any(.[]; .name | startswith("DP-"))' >/dev/null; then
+    omarchy-hyprland-toggle-enabled internal-monitor-disable || omarchy-hyprland-monitor-internal off
+  else
+    omarchy-hyprland-monitor-internal recover
+  fi
+}
+
+sleep 2
+sync
+socat -U - UNIX-CONNECT:"$sock" | while IFS= read -r ev; do
+  case $ev in
+    monitoradded*|monitorremoved*) sync ;;
+  esac
+done

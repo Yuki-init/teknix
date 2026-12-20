@@ -53,8 +53,20 @@ Our tree (7.4) already carries the four mainline DTs, so one tree could build al
 
 1. Repo skeleton, board definitions, plan. Done 2026-12-20, plus `make <board|family|all>` building the boot firmware
    (U-Boot v2026.10, TF-A v2.16.0, rkbin) for the four U-Boot boards, reproducibly. Not yet tested on a device.
-2. Move the RP4 Pro over: split `../rp4pro/build` into base, profiles and boards/rp4pro; generalise the card builder;
-   check the image matches the current `card-root.packages`.
+2. Move the RP4 Pro over. Done 2026-12-20, except the image check:
+   - `../rp4pro/build` is split into base, profiles/{handheld,desktop} and boards/rp4pro (packages.txt,
+     local-packages.txt, overlay/, home/, image.sh hooks); the 423 packages split with nothing lost or added.
+   - `builder/build-image.sh <board>` (`make rp4pro-image`) replaces 36-build-card-image.sh. Untested past the package
+     install: on 2026-12-20 [omarchy]'s aquamarine 0.16.0-2.1 still needs libdisplay-info.so=3 while ALARM moved to 0.4,
+     so no image (and no `pacman -Syu`) can resolve until Omarchy rebuilds it. Then build it and compare its
+     `.packages` with the device.
+   - Generic pieces renamed: teknix-mode, teknix-handheld/-desktop (.service, -session), teknix-update (+ -terminal,
+     .service), teknix-powerkey. Board pieces keep their names (rp4-hdmi, rp4-usbc, rp4-kexec, rp4-padmouse, ...).
+     A board adds its session environment in /etc/teknix/session.d/ and boot-time conditions in a
+     teknix-handheld.service.d drop-in.
+   - The running card was moved over in place with `boards/rp4pro/migrate-from-rp4linux.sh` (backup in
+     /root/pre-teknix-20261220-152103.tar on the device), rebooted: handheld from teknix-handheld, desktop and back
+     with teknix-mode, no failed units.
 3. `teknix-update` and the `[teknix]` repo.
 4. RGB30: mainline kernel (rk356x), U-Boot, `handheld` or `handheld-lite` (2 GB? check), first boot.
 5. RG DS: same kernel family; dual-screen session.

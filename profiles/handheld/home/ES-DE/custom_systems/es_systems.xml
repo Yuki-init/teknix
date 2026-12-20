@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- RP4 Pro: a "Tools" system for device scripts (mode switch etc.). The linear theme has tools artwork. -->
+<systemList>
+    <system>
+        <name>tools</name>
+        <fullname>Tools</fullname>
+        <path>%ROMPATH%/tools</path>
+        <extension>.sh .SH</extension>
+        <command label="Run script">%EMULATOR_OS-SHELL% %ROM%</command>
+        <platform>pc</platform>
+        <theme>tools</theme>
+    </system>
+</systemList>

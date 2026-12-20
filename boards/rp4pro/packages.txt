@@ -1,0 +1,5 @@
+# Retroid Pocket 4 Pro only: kexec chainload, device tree tools, GPIO and I2C for rp4-hdmi and the audio amps.
+dtc
+i2c-tools
+kexec-tools
+libgpiod

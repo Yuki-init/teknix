@@ -1,0 +1,6 @@
+#!/bin/sh
+# Run a command as alarm inside the running Hyprland session (debug helper).
+P=$(pgrep -x Hyprland) || exit 1
+exec env -i $(tr "\0" "\n" < /proc/$P/environ | grep -E "^(HOME|USER|PATH|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|OMARCHY_PATH|LANG|LD_LIBRARY_PATH|GBM_BACKENDS_PATH|LIBGL_DRIVERS_PATH|__EGL_VENDOR_LIBRARY_FILENAMES)=") \
+  WAYLAND_DISPLAY=wayland-1 HYPRLAND_INSTANCE_SIGNATURE=$(ls -t /run/user/1000/hypr | head -1) \
+  setpriv --reuid=1000 --regid=1000 --init-groups bash -lc "cd; $*"

@@ -1,0 +1,11 @@
+[Unit]
+Description=RP4 Pro USB-C DP dock detection (docked/handheld mode switch)
+After=systemd-modules-load.service systemd-udevd.service
+
+[Service]
+ExecStart=/usr/local/bin/rp4-hdmi usbc
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

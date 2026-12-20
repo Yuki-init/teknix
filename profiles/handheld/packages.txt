@@ -1,0 +1,32 @@
+# handheld profile: gamescope + ES-DE + emulators. Never add libretro-dolphin (crashes; the buildbot core is used).
+# gamescope and mangohud are our patched builds (local-packages.txt), kept by IgnorePkg.
+libretro-beetle-pce
+libretro-beetle-pce-fast
+libretro-beetle-psx
+libretro-beetle-psx-hw
+libretro-core-info
+libretro-duckstation
+libretro-fbneo-git
+libretro-flycast
+libretro-gambatte
+libretro-genesis-plus-gx
+libretro-mame
+libretro-melonds
+libretro-mesen
+libretro-mgba
+libretro-mupen64plus-next
+libretro-nestopia
+libretro-pcsx-rearmed
+libretro-picodrive
+libretro-ppsspp
+libretro-scummvm
+libretro-shaders-slang
+libretro-snes9x
+libretro-yabause
+retroarch
+retroarch-assets-ozone
+retroarch-assets-xmb
+sdl2-compat
+sdl3
+stella
+xorg-xwayland

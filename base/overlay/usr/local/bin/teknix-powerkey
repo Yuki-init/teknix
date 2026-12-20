@@ -1,0 +1,117 @@
+#!/usr/bin/python3 -I
+"""teknix-powerkey: tap the power button to suspend, in handheld (ES-DE) and desktop (Hyprland) mode alike.
+
+Run by teknix-powerkey.service as root. Reads KEY_POWER from the PMIC keys input device (PREFERRED, e.g. mtk-pmic-keys;
+wakeup-source in the DT) and runs `systemctl suspend` when the key is released within TAP_MAX seconds.
+logind's own power-key handling is off (/etc/systemd/logind.conf.d/90-teknix-power-key.conf) and the Omarchy
+XF86PowerOff menu binding is removed in ~/.config/hypr/bindings.lua, so this is the only thing acting on it.
+
+The press that wakes the device is delivered after resume; it is recognised by the jump in
+CLOCK_BOOTTIME - CLOCK_MONOTONIC (time spent asleep) and ignored, so waking does not suspend again.
+A long hold does nothing here; the PMIC's hardware long-press reset still works.
+
+Settings (environment, e.g. via `systemctl edit teknix-powerkey`):
+  TEKNIX_POWERKEY_TAP_MAX   seconds a press may last and still count as a tap (default 1.0)
+  TEKNIX_POWERKEY_DEVICE    /dev/input/eventN to use instead of searching
+  TEKNIX_POWERKEY_DRYRUN=1  log what would happen without suspending
+"""
+import glob, os, struct, subprocess, sys, time
+
+EV_KEY, KEY_POWER = 0x01, 116
+EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit: timeval, type, code, value
+TAP_MAX = float(os.environ.get("TEKNIX_POWERKEY_TAP_MAX", "1.0"))
+DRYRUN = os.environ.get("TEKNIX_POWERKEY_DRYRUN") == "1"
+# PMIC power keys, preferred over other devices that report KEY_POWER (keyboards, HDMI CEC)
+PREFERRED = ("mtk-pmic-keys", "rk805 pwrkey", "rk817_pwrkey", "axp20x-pek", "axp221-pek")
+SLEPT_JUMP = 0.5        # s of BOOTTIME-MONOTONIC growth that means we were asleep
+AFTER_RESUME = 1.5      # s after a resume during which presses are ignored
+AFTER_REQUEST = 2.0     # s after a suspend request during which presses are ignored
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def has_key_power(ev):
+    try:
+        words = open(f"/sys/class/input/{ev}/device/capabilities/key").read().split()
+    except OSError:
+        return False
+    bits = 0
+    for w in words:  # most significant word first
+        bits = (bits << 64) | int(w, 16)
+    return bool(bits >> KEY_POWER & 1)
+
+
+def find_device():
+    if os.environ.get("TEKNIX_POWERKEY_DEVICE"):
+        return os.environ["TEKNIX_POWERKEY_DEVICE"]
+    found = []
+    for path in sorted(glob.glob("/sys/class/input/event*")):
+        ev = os.path.basename(path)
+        try:
+            name = open(f"{path}/device/name").read().strip()
+        except OSError:
+            continue
+        if has_key_power(ev):
+            found.append((name not in PREFERRED, name, f"/dev/input/{ev}"))
+    if not found:
+        return None
+    found.sort()
+    log(f"using {found[0][2]} ({found[0][1]})")
+    return found[0][2]
+
+
+def slept():
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def main():
+    dev = None
+    for _ in range(30):  # the PMIC keys may probe after us at boot
+        dev = find_device()
+        if dev:
+            break
+        time.sleep(1)
+    if not dev:
+        log("no input device with KEY_POWER")
+        return 1
+
+    last_slept = slept()
+    quiet_until = 0.0      # monotonic time before which presses are ignored
+    down_at = None         # monotonic time of the current press, None if not pressed or ignored
+    with open(dev, "rb", buffering=0) as f:
+        while True:
+            data = f.read(EVENT.size)
+            if not data:
+                log(f"{dev} closed")
+                return 1  # systemd restarts us
+            if len(data) < EVENT.size:
+                continue
+            _, _, typ, code, value = EVENT.unpack(data)
+            if typ != EV_KEY or code != KEY_POWER or value == 2:  # 2 = autorepeat
+                continue
+            now, s = time.monotonic(), slept()
+            if s - last_slept > SLEPT_JUMP:
+                log(f"resumed after {s - last_slept:.1f} s asleep")
+                quiet_until = max(quiet_until, now + AFTER_RESUME)
+                down_at = None
+                last_slept = s
+                if value == 1:
+                    continue  # the press that woke us
+            last_slept = s
+            if value == 1:
+                down_at = None if now < quiet_until else now
+            elif down_at is not None:
+                held, down_at = now - down_at, None
+                if held > TAP_MAX:
+                    log(f"held {held:.2f} s: not a tap, ignored")
+                    continue
+                log(f"tap ({held:.2f} s): suspend{' (dry run)' if DRYRUN else ''}")
+                quiet_until = now + AFTER_REQUEST
+                if not DRYRUN:
+                    subprocess.run(["systemctl", "suspend"], check=False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

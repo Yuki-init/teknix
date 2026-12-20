@@ -1,10 +1,11 @@
 # TekNix build
 #   make <board>     boot firmware for one board, in out/<board>/
+#   make <board>-image  the board's root filesystem image (builder/build-image.sh; boards with an image.sh)
 #   make <family>    every board of a chip family (h700, rk356x, mt6893)
 #   make all         every board
 #   make fetch       clone the pinned sources (builder/sources.conf) into work/src
 #   make list        boards and families
-#   make clean       remove work/build and out; distclean also removes work/src
+#   make clean       remove work/build and out/<board> (out/pkg stays); distclean also removes work
 # Builds run natively (aarch64) in a rootless sandbox, builder/box.sh. Set TEKNIX_TOOLCHAIN to use another toolchain.
 
 FAMILY_h700   := rg35xxh rg35xxsp
@@ -14,8 +15,9 @@ FAMILIES      := h700 rk356x mt6893
 BOARDS        := $(foreach f,$(FAMILIES),$(FAMILY_$(f)))
 
 BOX := builder/box.sh
+IMAGES := $(patsubst boards/%/image.sh,%-image,$(wildcard boards/*/image.sh))
 
-.PHONY: all list fetch clean distclean $(FAMILIES) $(BOARDS)
+.PHONY: all list fetch clean distclean $(FAMILIES) $(BOARDS) $(IMAGES)
 .DEFAULT_GOAL := list
 
 all: $(BOARDS)
@@ -24,6 +26,10 @@ $(foreach f,$(FAMILIES),$(eval $(f): $(FAMILY_$(f))))
 
 $(BOARDS): work/.fetched
 	$(BOX) bash builder/build-boot.sh $@
+
+# Needs user namespaces and the network; runs on the host, not in box.sh (it uses chroot and mkfs.ext4).
+$(IMAGES):
+	builder/build-image.sh $(@:-image=)
 
 # Re-fetch when the pinned versions change.
 work/.fetched: builder/sources.conf
@@ -37,10 +43,11 @@ fetch:
 list:
 	@echo "Families and boards:"
 	@$(foreach f,$(FAMILIES),echo "  $(f): $(FAMILY_$(f))";)
-	@echo "Targets: make <board> | make <family> | make all | make fetch | make clean | make distclean"
+	@echo "Images: $(IMAGES)"
+	@echo "Targets: make <board> | make <family> | make <board>-image | make all | make fetch | make clean | make distclean"
 
 clean:
-	rm -rf work/build out
+	rm -rf work/build $(addprefix out/,$(BOARDS))
 
 distclean: clean
 	rm -rf work

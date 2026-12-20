@@ -1,0 +1,36 @@
+#!/bin/bash
+# TekNix system update, run as root by teknix-update.service (launcher: "Update System (TekNix)").
+# - pacman -Syu with Omarchy's documented bypass: `omarchy update` would also run Omarchy's migrations, snapshots and
+#   boot-image steps, which are written for a stock Omarchy laptop.
+# - IgnorePkg keeps our patched builds (gamescope, mangohud); the update stops if one of them is installed and the
+#   IgnorePkg line no longer names it.
+# - New Omarchy migrations are listed, never run: read them, then run `omarchy-migrate` as alarm if wanted.
+# Still to come (docs/PLAN.md "Updates"): the [teknix] repo, a snapshot first, and the board's boot step.
+set -uo pipefail
+. /etc/teknix/board.conf 2>/dev/null || true
+echo "== TekNix update on ${BOARD_NAME:-this device}, $(date '+%F %H:%M')"
+ignored=" $(sed -n 's/^IgnorePkg *= *//p' /etc/pacman.conf | tr '\n' ' ') "
+for p in gamescope mangohud; do
+  pacman -Q "$p" >/dev/null 2>&1 || continue
+  case $ignored in *" $p "*) ;; *)
+    echo "STOP: /etc/pacman.conf IgnorePkg does not name $p; an update would replace TekNix's patched build."
+    exit 1 ;;
+  esac
+done
+before=$(pacman -Q omarchy systemd glibc 2>/dev/null)
+OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syu --noconfirm --overwrite '/usr/share/libretro/info/*'
+rc=$?
+after=$(pacman -Q omarchy systemd glibc 2>/dev/null)
+echo
+[ $rc = 0 ] || echo "pacman exit code $rc: read the messages above."
+orphans=$(pacman -Qdtq)
+[ -n "$orphans" ] && echo "Packages nothing needs any more (remove with: pacman -Rns $(echo $orphans)): $(echo $orphans)"
+if command -v omarchy-migrate >/dev/null; then
+  pending=$(runuser -u alarm -- env HOME=/home/alarm omarchy-migrate --pending 2>/dev/null || true)
+  if [ -n "$pending" ]; then
+    echo "New Omarchy migrations, NOT run (read them in /usr/share/omarchy/migrations/, run with omarchy-migrate as alarm):"
+    for m in $pending; do echo "  $m: $(grep -m1 '^echo' "/usr/share/omarchy/migrations/$m" | sed 's/^echo //; s/^"//; s/"$//')"; done
+  fi
+fi
+[ "$before" != "$after" ] && echo "systemd, glibc or Omarchy changed: reboot when convenient."
+exit $rc

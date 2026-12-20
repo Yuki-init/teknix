@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+# rp4-iolog OUT: 20 Hz log of the game's read counters while rp4-bench runs
+import subprocess, sys, time
+main = subprocess.check_output(["systemctl", "show", "-p", "MainPID", "--value", "rp4-bench"], text=True).strip()
+pid = subprocess.check_output(["pgrep", "-P", main], text=True).split()[0]
+with open(sys.argv[1], "w", buffering=1) as f:
+    print("t,rchar,syscr,wchar,read_bytes,gpu_mhz", file=f)
+    while True:
+        try: d = dict(l.split(": ") for l in open(f"/proc/{pid}/io").read().splitlines())
+        except OSError: break
+        g = int(open("/sys/class/devfreq/13000000.mali/cur_freq").read()) // 10**6
+        print(round(time.time(), 3), d["rchar"], d["syscr"], d["wchar"], d["read_bytes"], g, sep=",", file=f); time.sleep(0.05)

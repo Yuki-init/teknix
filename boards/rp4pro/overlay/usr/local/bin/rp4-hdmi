@@ -1,0 +1,68 @@
+#!/bin/sh
+# micro-HDMI on the RP4 Pro (behaviour of stock drivers/misc/retrostation/hdmi.c, from the stock kernel's code).
+# A board FPGA ("odin_fpga") taps the built-in panel's MIPI DSI stream and outputs it as HDMI (mirror).
+#   GPIO15  HDMI +5V        on from boot (the monitor needs it to drive HPD)
+#   GPIO7   HDMI HPD        input, no pull, ACTIVE LOW (0 = monitor connected)
+#   GPIO158 FPGA 1.2 V en,  GPIO159 FPGA 3.3 V en: on only while connected
+#   GPIO8   FPGA reset      stock: 1V2+3V3 on, 200 ms, reset 1 / 10 ms / 0 / 10 ms / 1
+# On connect stock also turns the panel backlight off (the DSI stream keeps running); restored on disconnect.
+# USB-C DP (DP alt mode, DRM connector DP-1) is the other way to dock: `rp4-hdmi usbc` (rp4-usbc.service) follows
+# it through DRM hotplug uevents. Docked = micro-HDMI connected OR DP-1 connected.
+# Usage: rp4-hdmi daemon | usbc | on | off | status | panel on|off | want-handheld
+CONF=/etc/rp4-hdmi.conf; PANEL_OFF=1; AUTO_MODE=1; SWITCH_DELAY=3; [ -r $CONF ] && . $CONF
+BL=/sys/class/backlight/backlight
+set_() { gpioset -c 0 -t0 "$@"; }
+fpga_on() {
+	set_ 158=1 159=1; sleep 0.2
+	set_ 8=1; sleep 0.01; set_ 8=0; sleep 0.01; set_ 8=1
+}
+fpga_off() { set_ 8=0; set_ 159=0 158=0; }
+panel() { [ -w $BL/bl_power ] && echo "$1" > $BL/bl_power; }
+hpd() { cat /run/rp4-hdmi.state 2>/dev/null; }
+dp() { cat /sys/class/drm/card*-DP-1/status 2>/dev/null | head -1; }
+docked() { [ "$(hpd)" = connected ] || [ "$(dp)" = connected ]; }
+# AUTO_MODE: docked = desktop (Hyprland), undocked = handheld (gamescope + ES-DE). Switching ends the running
+# session, so it waits SWITCH_DELAY s and only switches if the cable state still holds (a loose cable does not
+# kill a game). Runs in the background so HPD handling stays immediate.
+mode_switch() {
+	[ "$AUTO_MODE" = 1 ] || return 0
+	want=$1
+	( sleep "$SWITCH_DELAY"
+	  if docked; then state=docked; else state=undocked; fi
+	  case "$want:$state" in
+	  desktop:docked)      systemctl is-active -q teknix-desktop  || { echo "docked: desktop mode"; systemctl start teknix-desktop; } ;;
+	  handheld:undocked)   systemctl is-active -q teknix-handheld || { echo "undocked: handheld mode"; systemctl start teknix-handheld; } ;;
+	  esac ) &
+}
+connect() { echo "HDMI connected"; echo connected > /run/rp4-hdmi.state; fpga_on; [ "$PANEL_OFF" = 1 ] && panel 4; mode_switch desktop; }
+disconnect() { echo "HDMI disconnected"; echo disconnected > /run/rp4-hdmi.state; fpga_off; panel 0; mode_switch handheld; }
+case "$1" in
+daemon)
+	rm -f /run/rp4-hdmi.state
+	set_ 15=1 8=0 158=0 159=0; sleep 0.3
+	# initial state, then follow HPD edges (falling = connect, rising = disconnect)
+	if [ "$(gpioget -c 0 --bias=disabled --numeric 7)" = 0 ]; then connect; else disconnect; fi
+	gpiomon -c 0 --bias=disabled --edges=both --format=%e 7 | while read e; do
+		case "$e" in 2) connect ;; 1) disconnect ;; esac
+	done ;;
+usbc)	# USB-C DP: DRM hotplug uevents -> DP-1 status changes -> mode switch (HDMI hardware untouched)
+	last=$(dp); echo "USB-C DP: ${last:-no DP-1 connector}"
+	[ "$last" = connected ] && mode_switch desktop
+	udevadm monitor --udev --subsystem-match=drm | while read -r _; do
+		now=$(dp)
+		[ "$now" = "$last" ] && continue
+		last=$now; echo "USB-C DP $now"
+		case "$now" in connected) mode_switch desktop ;; *) mode_switch handheld ;; esac
+	done ;;
+want-handheld) # ExecCondition for teknix-handheld.service: skip handheld at boot when docked + AUTO_MODE
+	# only during boot: later, a manual `systemctl start teknix-handheld` while docked (ES-DE on the TV) is allowed
+	[ "$AUTO_MODE" = 1 ] || exit 0
+	[ "$(cut -d. -f1 /proc/uptime)" -lt 120 ] || exit 0
+	i=0; while [ -z "$(hpd)" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done	# daemon's first HPD read
+	docked && exit 1; exit 0 ;;
+on)	fpga_on ;;
+off)	fpga_off ;;
+panel)	case "$2" in off) panel 4 ;; on) panel 0 ;; *) echo "bl_power $(cat $BL/bl_power) (0 = on)" ;; esac ;;
+status)	grep -E "^pin (7|8|15|158|159) " /sys/kernel/debug/pinctrl/10005000.pinctrl-pinctrl_paris/pins ;;
+*)	echo "usage: $0 daemon|usbc|on|off|status|panel [on|off]|want-handheld"; exit 2 ;;
+esac

@@ -13,7 +13,7 @@ from the Arch ARM repos, and on devices that can handle it, dock it to a monitor
 
 | Board | Device | SoC | Boot | Status |
 |---|---|---|---|---|
-| `rp4pro` | Retroid Pocket 4 Pro | MediaTek MT6893 | Android boot image in boot_b | Working (migrating from the RP4 Linux project) |
+| `rp4pro` | Retroid Pocket 4 Pro | MediaTek MT6893 | Android boot image in boot_b | Working, runs TekNix (moved over 2026-12-20) |
 | `rgb30` | Powkiddy RGB30 | Rockchip RK3566 | U-Boot from SD | Planned |
 | `rgds` | Anbernic RG DS | Rockchip RK3568 | U-Boot from SD | Planned |
 | `rg35xxh` | Anbernic RG35XX H | Allwinner H700 | U-Boot from SD | Planned |
