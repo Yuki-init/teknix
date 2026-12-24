@@ -18,7 +18,7 @@ T=$(cd "$(dirname "$0")/../.." && pwd)
 DEV=${1:-root@10.55.0.1}
 DRY=${DRY_RUN:-0}
 ssh_dev() { ssh -o BatchMode=yes "$DEV" "$@"; }
-PKGF=$(ls -t "$T"/out/pkg/teknix-branding-[0-9]*-any.pkg.tar.* | grep -v '\.sig$' | head -1)
+PKGF=$(ls -t "${TEKNIX_PACKAGES:-$T/../teknix-packages/out}"/teknix-branding-[0-9]*-any.pkg.tar.* | grep -v '\.sig$' | head -1)
 
 ssh_dev 'test -f /etc/systemd/system/rp4-handheld.service || test -f /etc/teknix/board.conf' \
   || { echo "$DEV does not look like an RP4 Linux card"; exit 1; }

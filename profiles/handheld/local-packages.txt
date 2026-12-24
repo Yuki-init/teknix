@@ -1,7 +1,8 @@
-# Our builds for the handheld profile (recipes in base/pkg, built into out/pkg); the newest file of each is installed
+# Our builds for the handheld profile (recipes and builds in the teknix-packages repo); the newest file of each is installed
 # with pacman -U. gamescope and mangohud are also in the repos: IgnorePkg keeps ours.
-# name              recipe (base/pkg/...)
+# name              recipe (teknix-packages/...)
 freeimage           freeimage
 emulationstation-de es-de-rp4
 gamescope           gamescope-rp4
 mangohud            mangohud-rp4
+pegasus-frontend    pegasus-frontend

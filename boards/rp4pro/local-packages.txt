@@ -1,4 +1,4 @@
-# RP4 Pro builds (recipes in base/pkg, built into out/pkg): x86 games through FEX and Proton, tuned for this device.
-# name              recipe (base/pkg/...)
+# RP4 Pro builds (recipes and builds in the teknix-packages repo): x86 games through FEX and Proton, tuned for this device.
+# name              recipe (teknix-packages/...)
 fex-emu-rp4         fex-emu-rp4
 proton-ge-rp4       proton-ge-rp4

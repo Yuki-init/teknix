@@ -8,5 +8,7 @@ export LIBSEAT_BACKEND=seatd
 GS_OUT=${GS_OUT:-}
 GS_GAME=${GS_GAME:-}
 GS_EXTRA=${GS_EXTRA:-}
+# The front end: ES-DE unless TEKNIX_FRONTEND names another command (e.g. pegasus-fe), set in /etc/teknix/session.d/*.sh.
+TEKNIX_FRONTEND=${TEKNIX_FRONTEND:-es-de}
 cd "$HOME"
-exec gamescope --backend drm $GS_OUT $GS_GAME $GS_EXTRA -- es-de "$@"
+exec gamescope --backend drm $GS_OUT $GS_GAME $GS_EXTRA -- $TEKNIX_FRONTEND "$@"

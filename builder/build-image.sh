@@ -26,7 +26,8 @@ T=$(cd "$(dirname "$0")/.." && pwd)
 BOARD=${1:?usage: build-image.sh <board>}
 BD=$T/boards/$BOARD; [ -f "$BD/board.conf" ] || { echo "no board $BOARD"; exit 1; }
 . "$BD/board.conf"
-W=$T/work; R=$W/rootfs-$BOARD; OUT=$T/out/$BOARD; PKG=$T/out/pkg; mkdir -p "$W" "$OUT" "$PKG"
+W=$T/work; R=$W/rootfs-$BOARD; OUT=$T/out/$BOARD; PKG=${TEKNIX_PACKAGES:-$(cd "$T/.." && pwd)/teknix-packages/out}; mkdir -p "$W" "$OUT"
+[ -d "$PKG" ] || { echo "no built packages at $PKG (the teknix-packages repo; set TEKNIX_PACKAGES)"; exit 1; }
 TARBALL=${TARBALL:-$W/dl/ArchLinuxARM-aarch64-latest.tar.gz}
 TARBALL_SHA256=${TARBALL_SHA256:-42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319}
 ROOT_LABEL=${ROOT_LABEL:-teknix}; IMAGE_SIZE=${IMAGE_SIZE:-32G}; TIMEZONE=${TIMEZONE:-Europe/London}
@@ -61,7 +62,7 @@ for l in "${LAYERS[@]}"; do
   [ -f "$l/local-packages.txt" ] || continue
   while read -r n; do
     f=$(ls -t "$PKG/$n"-[0-9]*-*.pkg.tar.* 2>/dev/null | grep -v '\.sig$' | head -1 || true)
-    [ -n "$f" ] || { echo "missing local package $n in out/pkg (${l#"$T"/}/local-packages.txt)"; exit 1; }
+    [ -n "$f" ] || { echo "missing local package $n in $PKG (${l#"$T"/}/local-packages.txt)"; exit 1; }
     LOCAL+=("/run/pkgs/$(basename "$f")")
   done < <(list "$l/local-packages.txt")
 done

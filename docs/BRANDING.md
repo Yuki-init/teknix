@@ -1,7 +1,7 @@
 # Branding
 
 TekNix's brand is ASCII art drawn in the current theme's colours, like Omarchy's own: no fixed brand colour.
-Everything is in `base/pkg/teknix-branding`.
+Everything is in the teknix-packages repo, `teknix-branding/`.
 
 ## The art
 - `wordmark.txt`: TEKNIX, 47x7, the source of the rest.

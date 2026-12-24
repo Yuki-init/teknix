@@ -22,7 +22,7 @@ from the Arch ARM repos, and on devices that can handle it, dock it to a monitor
 ## Layout
 
 ```
-base/       everything every board gets: package list, system config, TekNix packages (teknix-update, ...)
+base/       everything every board gets: package list, system config (package recipes: the teknix-packages repo)
 profiles/   sessions a board can offer: handheld (gamescope + ES-DE), handheld-lite (low-RAM), desktop (Omarchy Hyprland)
 boards/     one folder per device: board.conf (SoC, kernel, DTB, boot method, profiles), plus its own patches and config
 builder/    the build scripts the Makefile runs (sandbox, source fetching, boot firmware; image builder next)

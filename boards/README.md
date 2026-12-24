@@ -18,7 +18,7 @@ Fields:
 - `FIRMWARE`: proprietary firmware the board needs, staged outside the repo
 
 Files besides board.conf, all optional:
-- `packages.txt`, `local-packages.txt`: packages only this board needs (repos; our builds in out/pkg)
+- `packages.txt`, `local-packages.txt`: packages only this board needs (repos; our builds come from the teknix-packages repo)
 - `overlay/`: system files, copied over the base and profile overlays; `home/`: the same for user alarm
 - `image.sh`: hooks for builder/build-image.sh (host_prepare, install_files, configure, user_setup), and the build
   inputs that live outside the repo (kernel modules, GPU drivers, firmware) as variables in board.conf

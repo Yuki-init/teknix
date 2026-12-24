@@ -5,7 +5,7 @@
 #   make all         every board
 #   make fetch       clone the pinned sources (builder/sources.conf) into work/src
 #   make list        boards and families
-#   make clean       remove work/build and out/<board> (out/pkg stays); distclean also removes work
+#   make clean       remove work/build and out/<board> (built packages are in teknix-packages); distclean also removes work
 # Builds run natively (aarch64) in a rootless sandbox, builder/box.sh. Set TEKNIX_TOOLCHAIN to use another toolchain.
 
 FAMILY_h700   := rg35xxh rg35xxsp
