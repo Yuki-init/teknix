@@ -1,0 +1,59 @@
+#!/bin/bash
+# Downloads game artwork and descriptions with Skyscraper for every ROM folder that has games, into ES-DE's game lists
+# and ~/ES-DE/downloaded_media (ES-DE shows them; teknix-pegasus-sync passes them on to Pegasus). Run as alarm.
+#   Sources: ScreenScraper by default (put userCreds="user:password" under [screenscraper] in ~/.skyscraper/config.ini;
+#   it matches by checksum), SCRAPER=arcadedb|thegamesdb|... to use another for this run.
+#   Skyscraper keeps play counts, favourites and per-game emulators; the per-system emulator picks
+#   (<alternativeEmulator> in a gamelist) it does not, so they are saved first and put back.
+#   Folders without a Skyscraper platform of their own are scraped as the platform below (cps1 -> arcade).
+#   What was fetched stays in Skyscraper's cache (~/.skyscraper/cache): a second run only asks for what is missing.
+# Usage: teknix-scrape [system ...]       (default: every folder in ~/ROMs with games)
+#   GATHER=0 teknix-scrape                 only rebuild the game lists from the cache
+# Log: ~/.skyscraper/teknix-scrape.log; game list backups: ~/ES-DE/gamelists-backup-<date>/
+set -uo pipefail
+[ "$(id -un)" != root ] || { echo "run as the user (alarm), not root" >&2; exit 1; }
+ROMS=$HOME/ROMs; ES=$HOME/ES-DE; LOG=$HOME/.skyscraper/teknix-scrape.log
+SCRAPER=${SCRAPER:-screenscraper}; GATHER=${GATHER:-1}
+declare -A PLATFORM=([cps1]=arcade [cps2]=arcade [cps3]=arcade [mame]=arcade [fbneo]=arcade [genesis]=megadrive)
+SKIP=" emulators tools ports windows "
+command -v Skyscraper >/dev/null || { echo "Skyscraper is not installed (pacman -U skyscraper)" >&2; exit 1; }
+PEAS=$HOME/.skyscraper/peas.json
+known() { python3 -I -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.load(open(sys.argv[1])) else 1)' "$PEAS" "$1"; }
+if [ "$SCRAPER" = screenscraper ] && ! grep -A20 '^\[screenscraper\]' "$HOME/.skyscraper/config.ini" | grep -q '^userCreds='; then
+  echo "no ScreenScraper login: add userCreds=\"user:password\" under [screenscraper] in ~/.skyscraper/config.ini" >&2; exit 1
+fi
+
+SYSTEMS=("$@")
+if [ ${#SYSTEMS[@]} = 0 ]; then
+  for d in "$ROMS"/*/; do
+    s=$(basename "$d"); [[ $SKIP == *" $s "* ]] && continue
+    find "$d" -type f ! -name '*.txt' ! -name '*.xml' -print -quit | grep -q . && SYSTEMS+=("$s")
+  done
+fi
+B=$ES/gamelists-backup-$(date +%Y%m%d-%H%M%S); mkdir -p "$B"; cp -a "$ES/gamelists/." "$B/" 2>/dev/null
+echo "game lists saved to $B"; : >> "$LOG"
+
+for s in "${SYSTEMS[@]}"; do
+  p=${PLATFORM[$s]:-$s}
+  known "$p" || { echo "$s: no Skyscraper platform, skipped"; continue; }
+  args=(-p "$p" -i "$ROMS/$s" -g "$ES/gamelists/$s" -o "$ES/downloaded_media/$s" -f esde --flags unattend)
+  echo "== $s (as $p): $(find "$ROMS/$s" -type f ! -name '*.txt' | wc -l) files" | tee -a "$LOG"
+  if [ "$GATHER" = 1 ]; then
+    Skyscraper "${args[@]}" -s "$SCRAPER" >> "$LOG" 2>&1 || echo "$s: Skyscraper failed gathering (see $LOG)"
+  fi
+  Skyscraper "${args[@]}" >> "$LOG" 2>&1 || echo "$s: Skyscraper failed writing the game list (see $LOG)"
+  # put back the per-system emulator pick if the new game list lost it
+  old=$B/$s/gamelist.xml; new=$ES/gamelists/$s/gamelist.xml
+  if [ -f "$old" ] && [ -f "$new" ] && grep -q '<alternativeEmulator>' "$old" && ! grep -q '<alternativeEmulator>' "$new"; then
+    python3 -I - "$old" "$new" <<'EOF'
+import re, sys
+alt = re.search(r"<alternativeEmulator>.*?</alternativeEmulator>\s*", open(sys.argv[1]).read(), re.S).group(0)
+new = open(sys.argv[2]).read()
+m = re.match(r"\s*(<\?xml[^>]*\?>\s*)?", new)
+open(sys.argv[2], "w").write(new[:m.end()] + alt + new[m.end():])
+EOF
+    echo "$s: kept the emulator pick $(grep -o '<label>[^<]*' "$new" | head -1 | cut -c8-)"
+  fi
+  echo "$s: $(find "$ES/downloaded_media/$s" -type f 2>/dev/null | wc -l) media files"
+done
+command -v teknix-pegasus-sync >/dev/null && teknix-pegasus-sync > /tmp/teknix-pegasus-sync.log 2>&1 && echo "Pegasus game lists updated"

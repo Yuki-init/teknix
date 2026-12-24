@@ -6,3 +6,5 @@ emulationstation-de es-de-rp4
 gamescope           gamescope-rp4
 mangohud            mangohud-rp4
 pegasus-frontend    pegasus-frontend
+pegasus-themes      pegasus-themes
+skyscraper          skyscraper
