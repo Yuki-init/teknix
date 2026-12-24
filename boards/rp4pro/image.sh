@@ -1,7 +1,8 @@
 # Retroid Pocket 4 Pro hooks for builder/build-image.sh.
 # The kernel itself is not in the image: its Android boot image goes to boot_b by fastboot (the RP4 project's
 # 31-build-kernel.sh, 32-make-bootimg.sh). The image gets its modules, the Valkyrie GPU drivers, the firmware from the
-# stock backups and the FEX x86 rootfs, all built in ../rp4build (paths in board.conf).
+# stock backups, all built in ../rp4build (paths in board.conf). PC games (FEX, Proton) are an optional feature:
+# builder/feature.sh rp4pro pc-games add.
 
 host_prepare() {
   # debug tools from tools/*.c, compiled on the host (needs libdrm's headers for the DRM ones)
@@ -16,6 +17,8 @@ install_files() {
   [ -d "$KOUT/modules/lib/modules/$KVER" ] || { echo "no modules for $KVER in $KOUT"; exit 1; }
   rm -rf "$R"/usr/lib/modules/*
   tar -C "$KOUT/modules/lib/modules" --owner=0 --group=0 --exclude="$KVER/build" -cf - "$KVER" | tar -C "$R/usr/lib/modules" -xf -
+  # no debug info on the device (it stays in the kernel build folder): m5's modules go from 1.4 GB to ~95 MB
+  find "$R/usr/lib/modules/$KVER" -name '*.ko' -print0 | xargs -0 -r -P"$(nproc)" -n50 strip --strip-debug
   in_root depmod "$KVER"
   install -m755 "$VALK/libvulkan_valkyrie.so" "$R/usr/lib/"
   install -Dm644 "$VALK/valkyrie_icd.aarch64.json" "$R/usr/share/vulkan/icd.d/valkyrie_icd.aarch64.json"
@@ -23,7 +26,6 @@ install_files() {
   tar --zstd --no-same-owner -xf "$VALK_GL" -C "$R"
   put "$WIFI_FW" "$R/usr/lib/firmware"; chmod 600 "$R"/usr/lib/firmware/mediatek/mt6893/{WIFI,BT_Addr}
   install -m644 "$AUDIO_FW/aw87xxx_acf.bin" "$R/usr/lib/firmware/aw87390_acf.bin"
-  mkdir -p "$R/opt/fex-rootfs"; tar --zstd --numeric-owner -xpf "$FEX_ROOTFS" -C "$R/opt/fex-rootfs"
   install -m755 "$L/tools/as-alarm" "$R/root/as-alarm"
 }
 

@@ -1,0 +1,63 @@
+#!/bin/bash
+# Writes a Linux boot image to the internal UFS partition boot_b, from the running system (in place of fastboot).
+# Needs a kernel built with CONFIG_SCSI_UFS_RP4PRO_BOOTB_WINDOW (m6 on): the UFS RO lock stays on and its only write
+# window is the GPT partition boot_b, so nothing else on the internal storage (Android, the bootloaders) can change.
+# UFS is not loaded in normal use; this loads the driver, checks the window is boot_b and nothing else, saves the
+# current boot_b, writes the image, reads it back, and unloads the driver again.
+# Usage: teknix-flash-boot <boot image>     (as root; reboot afterwards to run it)
+#        teknix-flash-boot --backup-only    save boot_b and change nothing
+# Backups: /var/lib/teknix/boot_b/boot_b-<date>.img (the last 3 are kept). To go back: teknix-flash-boot <backup>.
+set -euo pipefail
+BK=/var/lib/teknix/boot_b; ST=/sys/module/ufshcd_core/parameters/wp_state
+die() { echo "teknix-flash-boot: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+IMG=${1:?usage: teknix-flash-boot <boot image> | --backup-only}
+if [ "$IMG" != --backup-only ]; then
+  [ -f "$IMG" ] || die "no file $IMG"
+  [ "$(head -c 8 "$IMG")" = "ANDROID!" ] || die "$IMG is not an Android boot image"
+fi
+zgrep -q '^CONFIG_SCSI_UFS_RP4PRO_BOOTB_WINDOW=y' /proc/config.gz \
+  || die "this kernel ($(uname -r)) has no boot_b write window: flash this once with fastboot (flash boot_b)"
+findmnt -n -o SOURCE / | grep -q mmcblk || die "the root filesystem is not on the SD card"
+
+T=$(mktemp -d)
+# unbinding powers the drive down (RP4-56); -r also takes the modules ufs_mediatek pulled in
+unload() { modprobe -r ufs_mediatek 2>/dev/null; modprobe -r phy_mtk_ufs ufshcd_core 2>/dev/null; rm -rf "$T"; }
+trap unload EXIT
+# the install lines in /etc/modprobe.d/rp4pro-no-ufs.conf keep everything else from loading it
+# the PHY first: without it the host defers its probe
+modprobe --ignore-install phy_mtk_ufs && modprobe --ignore-install ufshcd_core \
+  && modprobe --ignore-install ufs_mediatek || die "could not load the UFS driver"
+for i in $(seq 1 30); do grep -q '^pending' "$ST" 2>/dev/null || break; sleep 1; done
+STATE=$(cat "$ST")
+# exactly one window, on boot_b: "locked: LUN <n> boot_b <first>..<last>" (UFS logical blocks)
+[[ $STATE =~ ^locked:\ LUN\ ([0-9]+)\ boot_b\ ([0-9]+)\.\.([0-9]+)$ ]] || die "UFS write window is not boot_b alone: $STATE"
+FIRST=${BASH_REMATCH[2]}; LAST=${BASH_REMATCH[3]}
+udevadm settle -t 10 || true
+PARTS=$(blkid -t PARTLABEL=boot_b -o device | grep -v mmcblk || true)
+[ "$(echo "$PARTS" | grep -c .)" = 1 ] || die "expected one UFS partition named boot_b, found: ${PARTS:-none}"
+P=$PARTS; D=/sys/class/block/$(basename "$P")
+readlink -f "$D" | grep -q ufs || die "$P is not on the UFS"
+LBS=$(cat "$(dirname "$(readlink -f "$D")")/queue/logical_block_size")
+START=$(( $(cat "$D/start") * 512 / LBS )); SIZE=$(( $(cat "$D/size") * 512 ))
+[ "$START" = "$FIRST" ] && [ $(( START + SIZE / LBS - 1 )) = "$LAST" ] \
+  || die "$P (blocks $START.., $SIZE bytes) is not the window $FIRST..$LAST"
+
+mkdir -p "$BK"; B=$BK/boot_b-$(date +%Y%m%d-%H%M%S).img
+dd if="$P" of="$B" bs=1M status=none; sync
+echo "saved the current boot_b ($(sha256sum "$B" | cut -c1-12)) to $B"
+ls -t "$BK"/boot_b-*.img | tail -n +4 | xargs -r rm -f
+[ "$IMG" = --backup-only ] && exit 0
+
+LEN=$(stat -c %s "$IMG"); [ "$LEN" -le "$SIZE" ] || die "$IMG ($LEN bytes) is larger than boot_b ($SIZE bytes)"
+WANT=$(sha256sum < "$IMG" | cut -d' ' -f1)
+readback() { dd if="$P" of="$T/rb" bs="$LBS" count=$(( (LEN + LBS - 1) / LBS )) iflag=direct status=none
+  truncate -s "$LEN" "$T/rb"; sha256sum < "$T/rb" | cut -d' ' -f1; }
+[ "$(readback)" = "$WANT" ] && { echo "boot_b already holds this image"; exit 0; }
+echo "writing $IMG ($LEN bytes, ${WANT:0:12}) to boot_b ($P)"
+# direct writes go in whole UFS blocks: pad a copy with zeros to the next block (boot images are page-aligned)
+cp "$IMG" "$T/img"; truncate -s $(( (LEN + LBS - 1) / LBS * LBS )) "$T/img"
+dd if="$T/img" of="$P" bs=1M oflag=direct conv=fsync status=none
+GOT=$(readback)
+[ "$GOT" = "$WANT" ] || die "READ-BACK MISMATCH (${GOT:0:12}): restore with teknix-flash-boot $B, or fastboot"
+echo "boot_b written and verified; reboot to run it (the previous one: $B)"

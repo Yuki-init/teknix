@@ -1,0 +1,3 @@
+# The internal UFS holds Android and the bootloaders. teknix-flash-boot loads it only to write boot_b: keep its disks
+# out of udisks (no automount, not listed in file managers).
+SUBSYSTEM=="block", DEVPATH=="*/ufshc*", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"

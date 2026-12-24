@@ -1,0 +1,4 @@
+# x86 PC games: FEX (x86 emulation) and Proton GE, with the FEX x86 rootfs (~3.6 GB installed)
+# name              recipe (teknix-packages/...)
+fex-emu-rp4         fex-emu-rp4
+proton-ge-rp4       proton-ge-rp4
