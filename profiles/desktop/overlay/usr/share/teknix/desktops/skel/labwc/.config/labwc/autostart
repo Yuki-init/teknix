@@ -1,0 +1,5 @@
+# TekNix starter labwc session (from /usr/share/teknix/desktops/skel/labwc; yours to change).
+# RP4 Pro: the panel is portrait-native (750x1334); landscape like Omarchy's monitors.lua (transform 3 = 270).
+wlr-randr --output DSI-1 --transform 270 --scale 1.5 >/dev/null 2>&1
+swaybg -c '#1e1e2e' >/dev/null 2>&1 &
+waybar -c ~/.config/labwc/waybar.jsonc -s ~/.config/labwc/waybar.css >/dev/null 2>&1 &

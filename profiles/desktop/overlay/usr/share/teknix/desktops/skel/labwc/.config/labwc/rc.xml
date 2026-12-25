@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- TekNix starter labwc config (from /usr/share/teknix/desktops/skel/labwc). labwc's defaults apply to the rest. -->
+<labwc_config>
+  <theme><cornerRadius>6</cornerRadius><font><name>sans</name><size>11</size></font></theme>
+  <!-- RP4 Pro touchscreen: follows the rotated panel; a tap is a click -->
+  <touch deviceName="Hynitron cst3xx Touchscreen" mapToOutput="DSI-1" mouseEmulation="yes" />
+  <keyboard>
+    <default />
+    <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
+    <keybind key="W-d"><action name="Execute" command="wmenu-run" /></keybind>
+    <keybind key="W-space"><action name="ShowMenu" menu="root-menu" /></keybind>
+    <keybind key="W-q"><action name="Close" /></keybind>
+  </keyboard>
+  <mouse>
+    <default />
+    <!-- tapping the desktop opens the menu (no right button on a touchscreen) -->
+    <context name="Root">
+      <mousebind button="Left" action="Press"><action name="ShowMenu" menu="root-menu" /></mousebind>
+    </context>
+  </mouse>
+</labwc_config>

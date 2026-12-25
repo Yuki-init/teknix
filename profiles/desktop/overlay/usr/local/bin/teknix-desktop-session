@@ -8,12 +8,25 @@
 export LANG=en_US.UTF-8
 export DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus
 cd "$HOME"
+# runs the desktop; logging out of it (a clean exit) goes back to handheld mode. A crash is left to the service's
+# Restart=. A stop by systemd (switching mode, shutdown) is passed on: PAM puts the desktop in the login session's
+# scope, outside the service, so only this script (the main PID) gets the signal.
+run() {
+  "$@" & child=$!
+  trap 'kill -TERM $child 2>/dev/null; wait $child; exit 0' TERM INT HUP
+  wait $child; rc=$?
+  echo "== $(date '+%F %T') desktop ended ($rc)"
+  [ $rc = 0 ] && exec teknix-mode handheld
+  exit $rc
+}
+# the board's display/GPU environment, for whichever desktop (RP4 Pro: Valkyrie GL, the display controller)
+for f in /etc/teknix/desktop.d/*.sh; do [ -r "$f" ] && . "$f"; done
 ID=$(cat /var/lib/teknix/desktop/current 2>/dev/null || echo omarchy)
 CONF=/usr/share/teknix/desktops/$ID.conf
 SESSION=; SESSION_FILE=
 . "$CONF" 2>/dev/null || { echo "teknix-desktop-session: no desktop '$ID' ($CONF)"; exec teknix-mode handheld; }
 echo "== $(date '+%F %T') desktop $ID ($NAME)"
-[ -n "$SESSION" ] && exec $SESSION
+[ -n "$SESSION" ] && run $SESSION
 
 for f in $SESSION_FILE; do
   for kind in wayland xsessions; do
@@ -23,12 +36,21 @@ for f in $SESSION_FILE; do
     names=$(sed -n 's/^DesktopNames=//p' "$d/$f" | head -1 | tr ';' ':' | sed 's/:$//')
     [ -n "$names" ] && export XDG_CURRENT_DESKTOP=$names XDG_SESSION_DESKTOP=${names%%:*}
     echo "session $d/$f: $cmd"
+    # a compositor with file capabilities (Arch's labwc, Sway: cap_sys_nice) runs in secure mode, which ignores
+    # LD_LIBRARY_PATH, so it would miss the board's GL (RP4 Pro: Valkyrie GL) and fall back to software. Start it
+    # through the loader instead: same libraries as everything else, without the capability (scheduling priority).
+    bin=$(command -v "${cmd%% *}")
+    ldso=$(ls /usr/lib/ld-linux-*.so.* 2>/dev/null | head -1)
+    if [ -n "$LD_LIBRARY_PATH" ] && [ -n "$bin" ] && [ -n "$ldso" ] && [ -n "$(getcap "$bin" 2>/dev/null)" ]; then
+      cmd="$ldso --library-path $LD_LIBRARY_PATH $bin ${cmd#"${cmd%% *}"}"
+      echo "  $bin has file capabilities: started through $ldso"
+    fi
     if [ $kind = wayland ]; then
       export XDG_SESSION_TYPE=wayland
-      exec sh -c "exec $cmd"
+      run sh -c "exec $cmd"
     fi
     export XDG_SESSION_TYPE=x11
-    exec xinit /bin/sh -c "exec $cmd" -- /usr/bin/Xorg :0 vt1 -keeptty -nolisten tcp
+    run xinit /bin/sh -c "exec $cmd" -- /usr/bin/Xorg :0 vt1 -keeptty -nolisten tcp
   done
 done
 echo "teknix-desktop-session: $NAME installed no session file ($SESSION_FILE): back to handheld mode"

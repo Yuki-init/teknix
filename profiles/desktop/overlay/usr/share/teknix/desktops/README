@@ -11,3 +11,6 @@ Each <id>.conf is a shell fragment:
   NOTE          a line shown before switching
 When switching, everything in ~/.config and ~/.local/state is backed up first, to
 ~/.local/share/teknix/desktop-backups/<old id>-<date>.tar.zst.
+
+skel/<id>/ (optional): starter files copied into alarm's home after installing <id>, never over existing ones
+(labwc: the RP4 panel's rotation, a bar, a desktop menu and a way back to handheld mode).

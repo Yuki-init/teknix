@@ -1,0 +1,15 @@
+// TekNix starter bar for labwc (autostart runs it with this file)
+{
+  "layer": "top", "position": "top", "height": 30,
+  "modules-left": ["custom/menu", "wlr/taskbar"],
+  "modules-center": ["clock"],
+  "modules-right": ["network", "battery", "custom/tools", "custom/handheld"],
+  "custom/menu": { "format": "Terminal", "on-click": "foot", "tooltip": false },
+  "wlr/taskbar": { "format": "{title:.24}", "on-click": "activate", "on-click-middle": "close" },
+  "clock": { "format": "{:%a %d %b  %H:%M}" },
+  "network": { "format-wifi": "Wi-Fi {essid}", "format-ethernet": "Wired", "format-disconnected": "Offline",
+               "on-click": "teknix-tools wifi" },
+  "battery": { "format": "Battery {capacity}%", "format-charging": "Charging {capacity}%" },
+  "custom/tools": { "format": "Tools", "on-click": "teknix-tools", "tooltip": false },
+  "custom/handheld": { "format": "Handheld", "on-click": "teknix-mode handheld", "tooltip": false }
+}

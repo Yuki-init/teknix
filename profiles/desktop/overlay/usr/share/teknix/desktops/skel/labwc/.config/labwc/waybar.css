@@ -1,0 +1,5 @@
+* { font-family: sans-serif; font-size: 13px; min-height: 0; }
+window#waybar { background: #181825; color: #cdd6f4; }
+#custom-menu, #taskbar button, #clock, #network, #battery, #custom-tools, #custom-handheld { padding: 0 10px; color: #cdd6f4; }
+#taskbar button.active { background: #313244; }
+#custom-handheld { background: #45475a; }

@@ -19,8 +19,6 @@ StandardError=inherit
 ExecStart=/usr/local/bin/teknix-desktop-session
 Restart=on-failure
 RestartSec=3
-# leaving the desktop (log out) goes back to handheld mode, whatever the desktop; refused during shutdown
-ExecStopPost=/usr/bin/systemctl start --no-block teknix-handheld.service
 
 [Install]
 WantedBy=graphical.target

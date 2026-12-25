@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<openbox_menu>
+  <menu id="root-menu" label="">
+    <item label="Terminal"><action name="Execute" command="foot" /></item>
+    <item label="Run…"><action name="Execute" command="wmenu-run" /></item>
+    <item label="TekNix Tools"><action name="Execute" command="teknix-tools" /></item>
+    <separator />
+    <item label="Handheld mode"><action name="Execute" command="teknix-mode handheld" /></item>
+    <item label="Log out"><action name="Exit" /></item>
+  </menu>
+</openbox_menu>
