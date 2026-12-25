@@ -1,0 +1,14 @@
+#!/bin/bash
+# TekNix: sourced by every port after control.txt (mod_${CFW_NAME}.txt), and by PortMaster itself.
+# Maintained by TekNix (/usr/share/teknix/portmaster, linked in by teknix-portmaster): edits here are lost.
+#
+# Ports run as user alarm, under the handheld session's gamescope, without sudo (RetroDECK runs PortMaster
+# the same way): ESUDO is empty, bind mounts become symlinks (PM_CAN_MOUNT=N), and the runtimes' squashfs
+# images are mounted with squashfuse by the mount/umount in /usr/share/teknix/portmaster/bin.
+export ESUDO=""
+export ESUDOKILL="-1"
+export ESUDOKILL2="-1"
+export PM_CAN_MOUNT="N"
+case ":$PATH:" in *:/usr/share/teknix/portmaster/bin:*) ;; *) export PATH="/usr/share/teknix/portmaster/bin:$PATH" ;; esac
+export GPTOKEYB2="env LD_PRELOAD=$controlfolder/libinterpose.${DEVICE_ARCH}.so $controlfolder/gptokeyb2 $ESUDOKILL2"
+export GPTOKEYB="$controlfolder/gptokeyb $ESUDOKILL"
