@@ -1,0 +1,23 @@
+// TekNix starter niri config (from /usr/share/teknix/desktops/skel/niri; yours to change).
+// niri's own defaults (Mod+T terminal, Mod+D launcher, Mod+Shift+E quit = back to handheld mode), then the RP4 Pro's.
+include "/usr/share/doc/niri/default-config.kdl"
+
+// RP4 Pro: the panel is portrait-native (750x1334); landscape like Omarchy's monitors.lua (transform 3 = 270)
+output "DSI-1" {
+    transform "270"
+    scale 1.5
+}
+
+// the touchscreen follows the rotated panel
+input {
+    touch {
+        map-to-output "DSI-1"
+    }
+}
+
+// RP4 Pro: card0 is the Mali (panfrost, render only), card1 the display controller (mediatek-drm); niri reads
+// neither WLR_DRM_DEVICES nor AQ_DRM_DEVICES.
+debug {
+    ignore-drm-device "/dev/dri/card0"
+    render-drm-device "/dev/dri/renderD128"
+}
