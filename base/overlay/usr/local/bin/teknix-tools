@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
 
-  teknix-tools [wifi | bluetooth | network | power | update]     (no page: the tools menu)
+  teknix-tools [wifi | bluetooth | network | power | update | android]     (no page: the tools menu)
 
 Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
 from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
@@ -678,7 +678,34 @@ class Update(Page):
         return self.running and act == "back"   # B does not leave while pacman runs
 
 
+class Android(Page):
+    title = "Reboot to Android"
+
+    def refresh(self):
+        self.clear()
+        self.say("Restarts the device into stock Android. To come back to TekNix from Android: Settings > Run script > "
+                 "10-reboot-to-linux-once.sh (the card must be in when Android starts).")
+        self.button("Reboot to Android now", self.go)
+        self.button("Cancel", self.app.back)
+        self.focus_first()
+
+    def go(self):
+        self.clear()
+        self.say("Switching to Android and restarting…")
+
+        def done(rc, out, err):
+            if rc == 0:
+                return   # the reboot is on its way
+            run(["journalctl", "-b", "-n", "4", "-o", "cat", "-u", "teknix-reboot-android.service"],
+                lambda r2, log, e2: (self.say("Could not switch to Android:\n" +
+                                              (log.strip() or first_line(err))),
+                                     self.button("Back", self.app.back).grab_focus()))
+        run(["systemctl", "start", "teknix-reboot-android.service"], done, timeout=120)
+
+
 PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Power, "update": Update}
+if os.path.exists("/usr/local/bin/teknix-reboot-android"):   # boards that can switch to Android (RP4 Pro, kernel m10)
+    PAGES["android"] = Android
 
 CSS = """
 window { background: #16161e; color: #c0caf5; }

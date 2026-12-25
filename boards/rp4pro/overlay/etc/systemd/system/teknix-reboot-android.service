@@ -1,0 +1,6 @@
+[Unit]
+Description=TekNix: reboot into Android (slot a) (/usr/local/bin/teknix-reboot-android)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-reboot-android

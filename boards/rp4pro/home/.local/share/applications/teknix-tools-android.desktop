@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Reboot to Android (TekNix)
+Comment=Restart into stock Android (slot a)
+Exec=/usr/local/bin/teknix-tools android
+Icon=system-reboot
+Categories=Settings;

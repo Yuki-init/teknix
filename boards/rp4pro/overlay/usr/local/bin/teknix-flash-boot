@@ -2,7 +2,7 @@
 # Writes a Linux boot image to the internal UFS partition boot_b, from the running system (in place of fastboot).
 # Needs a kernel built with CONFIG_SCSI_UFS_RP4PRO_BOOTB_WINDOW (m6 on): the UFS RO lock stays on and its only write
 # window is the GPT partition boot_b, so nothing else on the internal storage (Android, the bootloaders) can change.
-# UFS is not loaded in normal use; this loads the driver, checks the window is boot_b and nothing else, saves the
+# UFS is not loaded in normal use; this loads the driver, checks the window is boot_b (m10: and misc's slot record), saves the
 # current boot_b, writes the image, reads it back, and unloads the driver again.
 # Usage: teknix-flash-boot <boot image>     (as root; reboot afterwards to run it)
 #        teknix-flash-boot --backup-only    save boot_b and change nothing
@@ -30,8 +30,10 @@ modprobe --ignore-install phy_mtk_ufs && modprobe --ignore-install ufshcd_core \
   && modprobe --ignore-install ufs_mediatek || die "could not load the UFS driver"
 for i in $(seq 1 30); do grep -q '^pending' "$ST" 2>/dev/null || break; sleep 1; done
 STATE=$(cat "$ST")
-# exactly one window, on boot_b: "locked: LUN <n> boot_b <first>..<last>" (UFS logical blocks)
-[[ $STATE =~ ^locked:\ LUN\ ([0-9]+)\ boot_b\ ([0-9]+)\.\.([0-9]+)$ ]] || die "UFS write window is not boot_b alone: $STATE"
+# the boot_b window, plus from m10 the first 4 KiB of misc (teknix-reboot-android):
+# "locked: LUN <n> boot_b <first>..<last>[ misc <first>..<last>]" (UFS logical blocks)
+[[ $STATE =~ ^locked:\ LUN\ ([0-9]+)\ boot_b\ ([0-9]+)\.\.([0-9]+)(\ misc\ [0-9]+\.\.[0-9]+)?$ ]] \
+  || die "UFS write windows are not boot_b (and misc's first 4 KiB): $STATE"
 FIRST=${BASH_REMATCH[2]}; LAST=${BASH_REMATCH[3]}
 udevadm settle -t 10 || true
 PARTS=$(blkid -t PARTLABEL=boot_b -o device | grep -v mmcblk || true)
