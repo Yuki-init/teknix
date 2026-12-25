@@ -1,0 +1,4 @@
+# TekNix: no lock screen (a handheld, often without a keyboard: the lock screen's on-screen keyboard does not work)
+[Daemon]
+Autolock=false
+LockOnResume=false
