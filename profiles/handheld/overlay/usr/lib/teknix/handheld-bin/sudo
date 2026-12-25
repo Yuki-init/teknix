@@ -1,0 +1,5 @@
+#!/bin/sh
+# Handheld mode (first in the session's PATH, teknix-handheld-session): nobody can type a password here, and a
+# sudo that asks for one on tty1 hangs whatever started it (PortMaster and every port test "sudo echo" first).
+# -n: fail at once instead. It never allows more than sudo itself would.
+exec /usr/bin/sudo -n "$@"

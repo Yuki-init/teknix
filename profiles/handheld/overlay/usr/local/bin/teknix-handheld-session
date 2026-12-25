@@ -7,6 +7,8 @@ for f in /etc/teknix/session.d/*.sh; do [ -r "$f" ] && . "$f"; done
 # the user's own choices (teknix-tools "Frontend & desktop"), over the system's: TEKNIX_FRONTEND, TEKNIX_HANDHELD_ONLY
 [ -r "$HOME/.config/teknix/session.conf" ] && . "$HOME/.config/teknix/session.conf"
 export LIBSEAT_BACKEND=seatd
+# sudo without a password prompt (nobody can type one in handheld mode: /usr/lib/teknix/handheld-bin/sudo)
+export PATH=/usr/lib/teknix/handheld-bin:$PATH
 GS_OUT=${GS_OUT:-}
 GS_GAME=${GS_GAME:-}
 GS_EXTRA=${GS_EXTRA:-}
