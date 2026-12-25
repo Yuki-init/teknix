@@ -65,6 +65,6 @@ F
   # rp4-padmouse: gamepad as mouse on the desktop
   in_root ldd /usr/local/bin/rp4-padmouse | grep -q 'not found' && { echo "rp4-padmouse does not link in the image"; exit 1; }
   # No serial-getty@ttyGS0: it hangs PID 1 with a USB-C dock (RP4 project notes/m3-usbc-dp.md)
-  in_root systemctl enable rp4-hdmi rp4-usbc rp4-kexec-confirm 2>&1 | grep -vi created || true
+  in_root systemctl enable rp4-hdmi rp4-usbc rp4-kexec-confirm teknix-linux-default.timer 2>&1 | grep -vi created || true
   in_root systemctl mask serial-getty@ttyS0.service 2>/dev/null
 }

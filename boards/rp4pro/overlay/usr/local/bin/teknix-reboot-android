@@ -6,7 +6,13 @@
 # of that 4 KiB block is read first and written back unchanged, and the whole block is checked by read-back.
 # Back to Linux from Android: Settings > Run script > 10-reboot-to-linux-once.sh (or 19-ADVANCED-linux-stay.sh).
 # Usage: teknix-reboot-android [--no-reboot]      (as root; teknix-reboot-android.service runs it for teknix-tools)
+#        teknix-reboot-android --linux-default
+#   Linux as the default: after a good boot, turns "Linux once, its try used" (U) back into "Linux once" (O), so
+#   the next start boots Linux again, and one that fails to boot still falls back to Android (LK, as with any
+#   "Linux once"). Any other record is left: Android (A, chosen with Reboot to Android), the fallback (F),
+#   "Linux stay" (S). Run by teknix-linux-default.timer, a while after boot. Never reboots.
 set -euo pipefail
+MODE=android; [ "${1:-}" = --linux-default ] && MODE=linux
 ST=/sys/module/ufshcd_core/parameters/wp_state
 # the records rp4-slot.sh knows (hex of the 32 bytes), plus U, which the bootloader leaves after starting a
 # "Linux once" record (slot b's one try used: tries 0, not successful; seen 2026-12-25)
@@ -32,7 +38,8 @@ STATE=$(cat "$ST")
   || die "no write window on misc: $STATE"
 FIRST=${BASH_REMATCH[1]}; LAST=${BASH_REMATCH[2]}
 udevadm settle -t 10 || true
-PARTS=$(blkid -t PARTLABEL=misc -o device | grep -v mmcblk || true)
+# the kernel's own GPT name (PARTNAME in sysfs): udev's blkid probe does not always record PARTLABEL for it
+PARTS=$(grep -lx 'PARTNAME=misc' /sys/class/block/sd*/uevent 2>/dev/null | sed 's#^/sys/class/block/\([^/]*\)/uevent$#/dev/\1#' || true)
 [ "$(echo "$PARTS" | grep -c .)" = 1 ] || die "expected one UFS partition named misc, found: ${PARTS:-none}"
 P=$PARTS; D=/sys/class/block/$(basename "$P")
 readlink -f "$D" | grep -q ufs || die "$P is not on the UFS"
@@ -44,17 +51,30 @@ START=$(( $(cat "$D/start") * 512 / LBS ))
 dd if="$P" of="$T/old" bs=4096 count=1 iflag=direct status=none
 rec() { dd if="$1" bs=32 skip=64 count=1 status=none | od -An -tx1 | tr -d ' \n'; }
 CUR=$(rec "$T/old")
+write() {   # $1: the new record (hex), $2: its name
+  cp "$T/old" "$T/new"
+  printf "$(echo "$1" | sed 's/../\\x&/g')" | dd of="$T/new" bs=32 seek=64 count=1 conv=notrunc status=none
+  [ "$(rec "$T/new")" = "$1" ] || die "could not build the new record; nothing written"
+  echo "slot record: $CUR -> $2"
+  dd if="$T/new" of="$P" bs=4096 count=1 oflag=direct conv=fsync status=none
+  dd if="$P" of="$T/rb" bs=4096 count=1 iflag=direct status=none
+  cmp -s "$T/rb" "$T/new" || die "READ-BACK MISMATCH: run teknix-reboot-android --no-reboot again before rebooting"
+  echo "written and verified"
+}
+if [ $MODE = linux ]; then
+  case "$CUR" in
+    "$U") write "$O" "Linux once (Linux stays the default; a failed boot falls back to Android)" ;;
+    "$O") echo "the next boot is already Linux (once)" ;;
+    "$S") echo "Linux stay: left as it is" ;;
+    "$A") echo "the next boot is Android (Reboot to Android): left as it is" ;;
+    "$F") echo "the slot record says slot b failed: left as it is" ;;
+    *) die "unknown slot record $CUR: nothing written" ;;
+  esac
+  exit 0
+fi
 case "$CUR" in
   "$A") echo "the next boot is already Android" ;;
-  "$O"|"$S"|"$F"|"$U")
-    cp "$T/old" "$T/new"
-    printf "$(echo "$A" | sed 's/../\\x&/g')" | dd of="$T/new" bs=32 seek=64 count=1 conv=notrunc status=none
-    [ "$(rec "$T/new")" = "$A" ] || die "could not build the new record; nothing written"
-    echo "slot record: $CUR -> Android"
-    dd if="$T/new" of="$P" bs=4096 count=1 oflag=direct conv=fsync status=none
-    dd if="$P" of="$T/rb" bs=4096 count=1 iflag=direct status=none
-    cmp -s "$T/rb" "$T/new" || die "READ-BACK MISMATCH: run 'teknix-reboot-android --no-reboot' again before rebooting"
-    echo "written and verified" ;;
+  "$O"|"$S"|"$F"|"$U") write "$A" "Android" ;;
   *) die "unknown slot record $CUR: nothing written" ;;
 esac
 [ "${1:-}" = --no-reboot ] && exit 0

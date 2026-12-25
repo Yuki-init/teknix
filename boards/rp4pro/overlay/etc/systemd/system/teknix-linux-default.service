@@ -1,0 +1,10 @@
+[Unit]
+Description=TekNix: keep Linux the default boot, with Android as the fallback (teknix-reboot-android --linux-default)
+# only from the SD card system, and not while shutting down
+ConditionPathExists=/proc/config.gz
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-reboot-android --linux-default

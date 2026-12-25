@@ -1,0 +1,9 @@
+[Unit]
+Description=TekNix: mark this boot good (Linux stays the default) 2 minutes after start
+
+[Timer]
+OnBootSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
