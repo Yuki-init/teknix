@@ -56,10 +56,14 @@ say "4/6 removing $(field "$OLD" NAME)"
 mapfile -t KEEP < <(printf '%s\n' "${ADD[@]}"; cat /usr/share/teknix/protected-packages 2>/dev/null)
 mapfile -t GO < <(pkgs "$OLD" | expand | comm -23 - <(printf '%s\n' "${KEEP[@]}" | sort -u))
 mapfile -t GO < <(for p in "${GO[@]}"; do pacman -Qq "$p" 2>/dev/null; done)
-before=$(pacman -Qqdt | sort)
+# what TekNix needs is marked explicitly installed, so no orphan round below can take it (sudo, for one, arrived
+# as a dependency of Omarchy)
+mapfile -t PROT < <(pacman -Qq $(cat /usr/share/teknix/protected-packages 2>/dev/null) 2>/dev/null)
+[ ${#PROT[@]} -gt 0 ] && pacman -D --asexplicit "${PROT[@]}" >/dev/null
+before=$(pacman -Qqdtt | sort)
 [ ${#GO[@]} -gt 0 ] && pacman -D --asdeps "${GO[@]}" >/dev/null
 for round in 1 2 3 4 5; do
-  mapfile -t ORPH < <(comm -13 <(echo "$before") <(pacman -Qqdt | sort))
+  mapfile -t ORPH < <(comm -13 <(echo "$before") <(pacman -Qqdtt | sort))
   [ ${#ORPH[@]} = 0 ] && break
   OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Rns --noconfirm "${ORPH[@]}" || { echo "(some could not be removed)"; break; }
 done
@@ -67,6 +71,19 @@ for c in $(field "$OLD" CONFIG); do
   case "$c" in /*|*..*) continue ;; esac
   [ -e "$H/$c" ] && rm -rf "${H:?}/$c" && echo "removed ~/$c"
 done
+
+# the old desktop's launchers in ~/.local/share/applications (Omarchy's web apps, for one) whose program went with
+# it: moved next to the settings backup
+LB=${BF%.tar.zst}-launchers
+for f in "$H"/.local/share/applications/*.desktop; do
+  [ -f "$f" ] || continue
+  set -- $(sed -n 's/^Exec=//p' "$f" | head -1 | sed 's/^env \([A-Za-z_][A-Za-z0-9_]*=[^ ]* \)*//')
+  [ -n "$1" ] || continue
+  c=${1#\"}; c=${c%\"}
+  case "$c" in /*) [ -x "$c" ] && continue ;; *) command -v "$c" >/dev/null && continue ;; esac
+  runuser -u $U -- mkdir -p "$LB" && mv "$f" "$LB/" && echo "launcher without its program: ${f##*/} -> $LB"
+done
+set --
 
 say "5/6 checking what TekNix needs"
 pacman -T power-profiles-daemon >/dev/null || pacman -S --needed --noconfirm power-profiles-daemon

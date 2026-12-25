@@ -1,0 +1,18 @@
+# RP4 Pro: compositors shipped with cap_sys_nice run in secure mode, which ignores LD_LIBRARY_PATH, so they miss
+# Valkyrie GL (/etc/profile.d/valkyrie-gl.sh) and cannot drive the panel. Drop the capability (scheduling priority
+# only) whenever one is installed or updated.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/bin/kwin_wayland
+Target = usr/bin/labwc
+Target = usr/bin/sway
+Target = usr/bin/niri
+Target = usr/bin/Hyprland
+Target = usr/bin/gamescope
+
+[Action]
+Description = TekNix: letting compositors use Valkyrie GL (dropping cap_sys_nice)
+When = PostTransaction
+Exec = /usr/local/lib/teknix/compositor-caps

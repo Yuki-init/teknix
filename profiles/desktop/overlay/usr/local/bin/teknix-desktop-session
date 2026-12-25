@@ -11,11 +11,19 @@ cd "$HOME"
 # runs the desktop; logging out of it (a clean exit) goes back to handheld mode. A crash is left to the service's
 # Restart=. A stop by systemd (switching mode, shutdown) is passed on: PAM puts the desktop in the login session's
 # scope, outside the service, so only this script (the main PID) gets the signal.
+# Plasma (and uwsm's Hyprland) run the desktop as systemd user services under graphical-session.target, which
+# outlive the login session: stop them when the desktop ends, and before one starts (a leftover compositor keeps
+# the display).
+end_user_session() { systemctl --user stop graphical-session.target plasma-workspace.target 2>/dev/null; }
 run() {
+  end_user_session
   "$@" & child=$!
-  trap 'kill -TERM $child 2>/dev/null; wait $child; exit 0' TERM INT HUP
+  # the whole login session goes: a desktop's own chain (Plasma: startplasma, kwin, plasmashell) does not always
+  # pass a TERM down, and a leftover compositor keeps the display from the next session
+  trap 'kill -TERM $child 2>/dev/null; end_user_session; [ -n "$XDG_SESSION_ID" ] && loginctl terminate-session "$XDG_SESSION_ID"; wait $child; exit 0' TERM INT HUP
   wait $child; rc=$?
   echo "== $(date '+%F %T') desktop ended ($rc)"
+  end_user_session
   [ $rc = 0 ] && exec teknix-mode handheld
   exit $rc
 }

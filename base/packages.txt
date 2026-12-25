@@ -39,3 +39,6 @@ pipewire-jack
 # teknix-tools (GTK4 in Python): kept whatever the desktop, which may be removed by teknix-desktop-switch
 gtk4
 python-gobject
+# came only with Omarchy before: kept whatever the desktop (teknix-desktop-switch removes what no listed package needs)
+sudo
+git
