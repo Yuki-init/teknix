@@ -2,17 +2,19 @@
 # Reboot the RP4 Pro into Android (slot a): writes the AOSP bootloader_control record at misc + 0x800, the same 32
 # bytes as rp4-slot.sh's "android" in Android (rp4pro build/slot-switch), then reboots.
 # Needs kernel m10 (CONFIG_SCSI_UFS_RP4PRO_MISC_WINDOW): the UFS RO lock then has a second write window, the first
-# 4 KiB of misc, beside boot_b. Nothing is written unless the current record is one of the four known ones; the rest
+# 4 KiB of misc, beside boot_b. Nothing is written unless the current record is one of the five known ones; the rest
 # of that 4 KiB block is read first and written back unchanged, and the whole block is checked by read-back.
 # Back to Linux from Android: Settings > Run script > 10-reboot-to-linux-once.sh (or 19-ADVANCED-linux-stay.sh).
 # Usage: teknix-reboot-android [--no-reboot]      (as root; teknix-reboot-android.service runs it for teknix-tools)
 set -euo pipefail
 ST=/sys/module/ufshcd_core/parameters/wp_state
-# the records rp4-slot.sh knows (hex of the 32 bytes)
+# the records rp4-slot.sh knows (hex of the 32 bytes), plus U, which the bootloader leaves after starting a
+# "Linux once" record (slot b's one try used: tries 0, not successful; seen 2026-12-25)
 A=5f61000042434142010200009f009e00000000000000000000000000e90e02c5   # Android (slot a)
 O=5f62000042434142010200009e001f000000000000000000000000002fbc82c6   # Linux once
 S=5f62000042434142010200009e009f00000000000000000000000000cd53f145   # Linux stay
 F=5f61000042434142010200009f000000000000000000000000000000e78858eb   # after a failed slot-b boot
+U=5f62000042434142010200009e000f00000000000000000000000000438030a0   # Linux once, its try used
 die() { echo "teknix-reboot-android: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
 zgrep -q '^CONFIG_SCSI_UFS_RP4PRO_MISC_WINDOW=y' /proc/config.gz \
@@ -44,7 +46,7 @@ rec() { dd if="$1" bs=32 skip=64 count=1 status=none | od -An -tx1 | tr -d ' \n'
 CUR=$(rec "$T/old")
 case "$CUR" in
   "$A") echo "the next boot is already Android" ;;
-  "$O"|"$S"|"$F")
+  "$O"|"$S"|"$F"|"$U")
     cp "$T/old" "$T/new"
     echo "$A" | xxd -r -p | dd of="$T/new" bs=32 seek=64 count=1 conv=notrunc status=none
     [ "$(rec "$T/new")" = "$A" ] || die "could not build the new record; nothing written"
