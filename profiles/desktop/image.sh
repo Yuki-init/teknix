@@ -1,5 +1,12 @@
 # desktop profile hooks for builder/build-image.sh: Omarchy's Hyprland desktop.
 
+configure() {
+  # the desktop switcher (teknix-desktop-switch): Omarchy is the installed desktop, and this list is what it removes
+  # when another desktop replaces it
+  list "$L/packages.txt" > "$R/usr/share/teknix/desktops/omarchy.packages"
+  mkdir -p "$R/var/lib/teknix/desktop"; echo omarchy > "$R/var/lib/teknix/desktop/current"
+}
+
 user_setup() {
   # Omarchy's default keyring (no password, as its installer makes it): without it the first app that stores a
   # secret asks for a new keyring password at every desktop start

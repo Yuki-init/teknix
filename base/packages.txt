@@ -36,3 +36,6 @@ unzip
 bash-completion
 ttf-dejavu
 pipewire-jack
+# teknix-tools (GTK4 in Python): kept whatever the desktop, which may be removed by teknix-desktop-switch
+gtk4
+python-gobject

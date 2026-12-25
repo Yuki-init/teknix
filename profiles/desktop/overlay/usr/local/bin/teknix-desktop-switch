@@ -1,0 +1,81 @@
+#!/bin/bash
+# Switch desktop mode to another desktop, one at a time: teknix-desktop-switch <id>   (as root; from teknix-tools
+# through teknix-desktop-switch@<id>.service). The desktops: /usr/share/teknix/desktops/<id>.conf.
+#   1. refuses while desktop mode runs (handheld mode only), and without the network
+#   2. backs up alarm's ~/.config and ~/.local/state to ~/.local/share/teknix/desktop-backups/<old>-<date>.tar.zst
+#   3. installs the new desktop's packages (pacman -S --needed; a conflict, e.g. Omarchy's power-profiles-daemon
+#      against the plain one, replaces the old package)
+#   4. removes the old desktop: its packages (never TekNix's own, /usr/share/teknix/protected-packages) are marked
+#      as dependencies, then every package that became an orphan
+#      by that is removed (pacman -Rns), so whatever the system, the frontends or the new desktop still need stays.
+#      Its CONFIG paths are removed from the home (they are in the backup).
+#   5. puts back what TekNix itself needs if the old desktop provided it (power-profiles-daemon)
+#   6. runs the new desktop's SETUP as alarm and records it in /var/lib/teknix/desktop/current
+# Log: the journal (teknix-tools shows it while it runs) and /var/log/teknix-desktop-switch.log.
+set -uo pipefail
+NEW=${1:?usage: teknix-desktop-switch <desktop id>}
+DIR=/usr/share/teknix/desktops; STATE=/var/lib/teknix/desktop; LOG=/var/log/teknix-desktop-switch.log
+U=alarm; H=$(getent passwd $U | cut -d: -f6)
+exec > >(tee -a "$LOG") 2>&1
+die() { echo "STOP: $*"; exit 1; }
+say() { echo; echo "== $*"; }
+echo "== $(date '+%F %T') teknix-desktop-switch $NEW"
+[ "$(id -u)" = 0 ] || die "run as root"
+[[ $NEW =~ ^[a-z0-9-]+$ ]] && [ -f "$DIR/$NEW.conf" ] || die "no desktop '$NEW' in $DIR"
+OLD=$(cat $STATE/current 2>/dev/null || echo omarchy)
+[ "$OLD" = "$NEW" ] && { echo "$NEW is already the desktop: nothing to do"; exit 0; }
+systemctl is-active -q teknix-desktop.service && die "desktop mode is running: switch from handheld mode"
+
+pkgs() {   # the package list of desktop $1
+  ( PACKAGES=; PACKAGES_FILE=; . "$DIR/$1.conf"
+    [ -n "$PACKAGES_FILE" ] && grep -v '^\s*#' "$DIR/$PACKAGES_FILE" | sed 's/\s*#.*//' | grep .
+    for p in $PACKAGES; do echo "$p"; done ) | sort -u
+}
+expand() {   # packages and groups -> package names
+  local p; while read -r p; do pacman -Sgq "$p" 2>/dev/null | grep . || echo "$p"; done | sort -u
+}
+field() { ( . "$DIR/$1.conf"; eval "echo \"\${$2:-}\"" ); }
+
+say "1/6 checking the network"
+pacman -Sy || die "could not reach the package mirrors (Wi-Fi?): nothing was changed"
+
+say "2/6 backing up $U's settings"
+B=$H/.local/share/teknix/desktop-backups; mkdir -p "$B"; chown $U: "$H/.local/share/teknix" "$B"
+BF=$B/$OLD-$(date +%Y%m%d-%H%M%S).tar.zst
+tar -C "$H" --zstd -cf "$BF" .config .local/state 2>/dev/null || [ -s "$BF" ] || die "backup failed: nothing was changed"
+chown $U: "$BF"; echo "backup: $BF ($(du -h "$BF" | cut -f1))"
+
+say "3/6 installing $(field "$NEW" NAME)"
+mapfile -t ADD < <(pkgs "$NEW" | expand)
+# --ask 4: let a conflicting package (the old desktop's version of something) be replaced
+OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm --ask 4 "${ADD[@]}" \
+  || die "installing failed: the old desktop ($OLD) is still installed and still the desktop"
+
+say "4/6 removing $(field "$OLD" NAME)"
+# kept: the new desktop's packages and what TekNix itself installs (/usr/share/teknix/protected-packages)
+mapfile -t KEEP < <(printf '%s\n' "${ADD[@]}"; cat /usr/share/teknix/protected-packages 2>/dev/null)
+mapfile -t GO < <(pkgs "$OLD" | expand | comm -23 - <(printf '%s\n' "${KEEP[@]}" | sort -u))
+mapfile -t GO < <(for p in "${GO[@]}"; do pacman -Qq "$p" 2>/dev/null; done)
+before=$(pacman -Qqdt | sort)
+[ ${#GO[@]} -gt 0 ] && pacman -D --asdeps "${GO[@]}" >/dev/null
+for round in 1 2 3 4 5; do
+  mapfile -t ORPH < <(comm -13 <(echo "$before") <(pacman -Qqdt | sort))
+  [ ${#ORPH[@]} = 0 ] && break
+  OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Rns --noconfirm "${ORPH[@]}" || { echo "(some could not be removed)"; break; }
+done
+for c in $(field "$OLD" CONFIG); do
+  case "$c" in /*|*..*) continue ;; esac
+  [ -e "$H/$c" ] && rm -rf "${H:?}/$c" && echo "removed ~/$c"
+done
+
+say "5/6 checking what TekNix needs"
+pacman -T power-profiles-daemon >/dev/null || pacman -S --needed --noconfirm power-profiles-daemon
+systemctl enable --now power-profiles-daemon.service 2>/dev/null || true
+
+say "6/6 setting up $(field "$NEW" NAME)"
+mkdir -p $STATE; echo "$NEW" > $STATE/current
+S=$(field "$NEW" SETUP)
+[ -n "$S" ] && { runuser -u $U -- env -i HOME="$H" USER=$U LOGNAME=$U SHELL=/bin/bash LANG=en_US.UTF-8 \
+  PATH=/usr/local/bin:/usr/bin XDG_RUNTIME_DIR=/run/user/$(id -u $U) bash -c "cd; $S" || echo "(setup reported an error)"; }
+echo
+echo "Done: desktop mode is now $(field "$NEW" NAME). The old settings are in $BF"

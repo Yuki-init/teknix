@@ -1,8 +1,35 @@
-#!/bin/sh
-# Desktop mode: Omarchy (Hyprland under uwsm, as Omarchy's own omarchy.desktop session) as user alarm.
-# Started by teknix-desktop.service on tty1 (the handheld/desktop mode switch stays ours, not greetd).
-# Log: /tmp/teknix-desktop.log. The board's GPU/display environment: ~/.config/uwsm/env.d/50-<board>.
+#!/bin/bash
+# Desktop mode: the installed desktop (/var/lib/teknix/desktop/current, default Omarchy), as user alarm on tty1.
+# Started by teknix-desktop.service (the handheld/desktop mode switch stays ours, not a display manager).
+# The desktop's entry in /usr/share/teknix/desktops/<id>.conf says how: SESSION (a command, Omarchy: Hyprland under
+# uwsm, as Omarchy's own omarchy.desktop), or SESSION_FILE (the desktop's own session file: a Wayland session runs
+# as it is, an X11 one under xinit on tty1, as the lite boards' MATE).
+# Log: /tmp/teknix-desktop.log. The board's GPU/display environment: ~/.config/uwsm/env.d/50-<board> (Omarchy).
 export LANG=en_US.UTF-8
+export DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus
 cd "$HOME"
-# Same command as /usr/share/omarchy/default/wayland-sessions/omarchy.desktop
-exec uwsm start -g -1 -e -D Hyprland hyprland.desktop
+ID=$(cat /var/lib/teknix/desktop/current 2>/dev/null || echo omarchy)
+CONF=/usr/share/teknix/desktops/$ID.conf
+SESSION=; SESSION_FILE=
+. "$CONF" 2>/dev/null || { echo "teknix-desktop-session: no desktop '$ID' ($CONF)"; exec teknix-mode handheld; }
+echo "== $(date '+%F %T') desktop $ID ($NAME)"
+[ -n "$SESSION" ] && exec $SESSION
+
+for f in $SESSION_FILE; do
+  for kind in wayland xsessions; do
+    d=/usr/share/$([ $kind = wayland ] && echo wayland-sessions || echo xsessions)
+    [ -f "$d/$f" ] || continue
+    cmd=$(sed -n 's/^Exec=//p' "$d/$f" | head -1)
+    names=$(sed -n 's/^DesktopNames=//p' "$d/$f" | head -1 | tr ';' ':' | sed 's/:$//')
+    [ -n "$names" ] && export XDG_CURRENT_DESKTOP=$names XDG_SESSION_DESKTOP=${names%%:*}
+    echo "session $d/$f: $cmd"
+    if [ $kind = wayland ]; then
+      export XDG_SESSION_TYPE=wayland
+      exec sh -c "exec $cmd"
+    fi
+    export XDG_SESSION_TYPE=x11
+    exec xinit /bin/sh -c "exec $cmd" -- /usr/bin/Xorg :0 vt1 -keeptty -nolisten tcp
+  done
+done
+echo "teknix-desktop-session: $NAME installed no session file ($SESSION_FILE): back to handheld mode"
+exec teknix-mode handheld

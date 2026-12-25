@@ -1,0 +1,13 @@
+Desktops teknix-desktop-switch can install, one at a time (teknix-tools > Frontend & desktop).
+Each <id>.conf is a shell fragment:
+  NAME          shown in the menu
+  ORDER         menu position (lower first)
+  PACKAGES      packages and groups to install (pacman -S --needed); PACKAGES_FILE: a list file next to it instead
+  SESSION_FILE  session file(s) the desktop installs, first found wins: /usr/share/wayland-sessions/<f> (Wayland)
+                or /usr/share/xsessions/<f> (X11, started with xinit on tty1); teknix-desktop-session runs its Exec
+  SESSION       a command instead of SESSION_FILE (Omarchy)
+  CONFIG        paths under the home the desktop owns: backed up and removed when switching away
+  SETUP         run as alarm after installing (bash -c)
+  NOTE          a line shown before switching
+When switching, everything in ~/.config and ~/.local/state is backed up first, to
+~/.local/share/teknix/desktop-backups/<old id>-<date>.tar.zst.

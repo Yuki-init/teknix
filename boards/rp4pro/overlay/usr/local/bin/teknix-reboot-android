@@ -48,7 +48,7 @@ case "$CUR" in
   "$A") echo "the next boot is already Android" ;;
   "$O"|"$S"|"$F"|"$U")
     cp "$T/old" "$T/new"
-    echo "$A" | xxd -r -p | dd of="$T/new" bs=32 seek=64 count=1 conv=notrunc status=none
+    printf "$(echo "$A" | sed 's/../\\x&/g')" | dd of="$T/new" bs=32 seek=64 count=1 conv=notrunc status=none
     [ "$(rec "$T/new")" = "$A" ] || die "could not build the new record; nothing written"
     echo "slot record: $CUR -> Android"
     dd if="$T/new" of="$P" bs=4096 count=1 oflag=direct conv=fsync status=none

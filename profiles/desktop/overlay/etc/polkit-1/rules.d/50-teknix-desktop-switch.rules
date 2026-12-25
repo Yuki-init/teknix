@@ -1,0 +1,9 @@
+// "Frontend & desktop" (teknix-tools): user alarm may start teknix-desktop-switch@<desktop>.service without a password.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "alarm" &&
+        /^teknix-desktop-switch@[a-z0-9-]+\.service$/.test(action.lookup("unit") || "") &&
+        action.lookup("verb") == "start") {
+        return polkit.Result.YES;
+    }
+});

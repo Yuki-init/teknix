@@ -106,6 +106,13 @@ pac -S omarchy-keyring
 # the tarball's kernel and initramfs tools; each board brings its own kernel (KERNEL_FAMILY)
 pac -Rdd linux-aarch64 mkinitcpio mkinitcpio-busybox
 PKGS=(); for l in "${LAYERS[@]}"; do [ -f "$l/packages.txt" ] && PKGS+=($(list "$l/packages.txt")); done
+# what TekNix itself needs, never removed when the desktop is switched (teknix-desktop-switch): every layer's list
+# except the desktop profile's (that is the desktop), and the local packages (gamescope, frontends)
+mkdir -p "$R/usr/share/teknix"
+for l in "${LAYERS[@]}"; do
+  [ "$l" = "$T/profiles/desktop" ] && continue
+  for f in packages.txt local-packages.txt; do [ -f "$l/$f" ] && list "$l/$f"; done
+done | sort -u > "$R/usr/share/teknix/protected-packages"
 echo "installing ${#PKGS[@]} packages from the repos (log: ${LOG#"$T"/})"
 # overwrite: libretro-core-info and libretro-pcsx-rearmed both ship an .info file
 pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"

@@ -619,36 +619,37 @@ class Power(Page):
             lambda rc, out, err: (self.refresh(), self.say("Failed: " + first_line(err)) if rc else None))
 
 
-class Update(Page):
-    title = "Update System"
+class Job(Page):
+    """Runs a root service (allowed by polkit), shows its journal while it runs; B does not leave until it ends."""
+    unit = intro = busy = ok_text = fail_text = start_label = ""
 
     def __init__(self, app):
         super().__init__(app)
         self.log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR,
                                 vexpand=True, focusable=False)
         self.scroll = Gtk.ScrolledWindow(child=self.log, vexpand=True, min_content_height=300)
-        self.running = False; self.journal = None
+        self.running = False; self.journal = None; self.started = False
 
     def refresh(self):
-        if self.running:
+        if self.running or self.started:
             return
         self.clear()
-        self.say("Downloads and installs the latest packages (pacman -Syu). Keep the device charging.")
-        self.button("Start the update", self.start)
+        self.say(self.intro)
+        self.button(self.start_label, self.start)
+        self.button("Cancel", self.app.back)
         self.focus_first()
 
     def start(self):
-        self.running = True
+        self.running = self.started = True
         self.clear()
         self.rows.append(self.scroll)
-        self.say("Updating… this can take a while.")
-        self.journal = subprocess.Popen(["journalctl", "-f", "-n0", "-o", "cat", "-u", "teknix-update.service"],
+        self.say(self.busy)
+        self.journal = subprocess.Popen(["journalctl", "-f", "-n0", "-o", "cat", "-u", self.unit],
                                         stdout=subprocess.PIPE, text=True)
         fd = self.journal.stdout.fileno()
         os.set_blocking(fd, False)
         fd_add(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN | GLib.IOCondition.HUP, self.read)
-        GLib.timeout_add(500, lambda: (run(["systemctl", "start", "teknix-update.service"], self.done, timeout=7200),
-                                       False)[1])
+        GLib.timeout_add(500, lambda: (run(["systemctl", "start", self.unit], self.done, timeout=7200), False)[1])
 
     def read(self, fd, cond, *_):
         try:
@@ -667,15 +668,45 @@ class Update(Page):
             if self.journal:
                 self.journal.terminate(); self.journal = None
             self.running = False
-            self.say("Update finished." if rc == 0 else
-                     "Update failed: see above, or in desktop mode: journalctl -u teknix-update")
-            b = self.button("Done", self.app.back)
+            self.say(self.ok_text if rc == 0 else self.fail_text)
+            b = self.button("Done", self.finished)
             b.grab_focus()
             return False
         GLib.timeout_add(1200, stop)
 
+    def finished(self):
+        self.app.back()
+
     def action(self, act):
         return self.running and act == "back"   # B does not leave while pacman runs
+
+
+class Update(Job):
+    title = "Update System"
+    unit = "teknix-update.service"
+    intro = "Downloads and installs the latest packages (pacman -Syu). Keep the device charging."
+    start_label = "Start the update"
+    busy = "Updating… this can take a while."
+    ok_text = "Update finished."
+    fail_text = "Update failed: see above, or in desktop mode: journalctl -u teknix-update"
+
+
+class DesktopSwitch(Job):
+    def __init__(self, app, did, name, note, current):
+        super().__init__(app)
+        self.title = f"Desktop: {name}"
+        self.unit = f"teknix-desktop-switch@{did}.service"
+        self.intro = (f"Installs {name} and removes {current} (one desktop at a time). Your settings are backed up "
+                      f"first, to ~/.local/share/teknix/desktop-backups. Needs Wi-Fi; keep the device charging."
+                      + (f"\n{note}" if note else ""))
+        self.start_label = f"Switch to {name}"
+        self.busy = f"Switching to {name}… this can take a long while."
+        self.ok_text = f"Done: desktop mode is now {name}."
+        self.fail_text = "The switch stopped: see above (or /var/log/teknix-desktop-switch.log)."
+
+    def finished(self):
+        self.app.back()
+        self.app.stack[-1].refresh()
 
 
 SESSION_CONF = os.path.expanduser("~/.config/teknix/session.conf")
@@ -703,6 +734,29 @@ def conf_set(key, value):
     os.replace(SESSION_CONF + ".new", SESSION_CONF)
 
 
+DESKTOPS = "/usr/share/teknix/desktops"
+
+
+def current_desktop():
+    try:
+        return open("/var/lib/teknix/desktop/current").read().strip()
+    except OSError:
+        return "omarchy"
+
+
+def list_desktops():
+    """(id, name, note) of every desktop teknix-desktop-switch can install, in ORDER."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(DESKTOPS, "*.conf"))):
+        did = os.path.basename(path)[:-5]
+        r = subprocess.run(["sh", "-c", '. "$1"; printf "%s\\n%s\\n%s" "${ORDER:-500}" "$NAME" "${NOTE:-}"', "sh", path],
+                           capture_output=True, text=True)
+        f = r.stdout.split("\n")
+        if r.returncode == 0 and len(f) >= 2 and f[1]:
+            out.append((int(f[0]) if f[0].isdigit() else 500, did, f[1], f[2] if len(f) > 2 else ""))
+    return [(d, n, no) for _, d, n, no in sorted(out)]
+
+
 class Session(Page):
     title = "Frontend & desktop"
 
@@ -721,7 +775,12 @@ class Session(Page):
         self.button("Handheld only: on (desktop mode is off)" if only else "Handheld only: off (desktop mode is on)",
                     self.set_only, not only)
         if not only:
-            self.note("Desktop: Omarchy (Hyprland). Choosing another desktop is coming next.")
+            desktops = list_desktops()
+            if desktops:
+                cur = current_desktop()
+                self.heading("Desktop (one at a time)")
+                for did, name, note in desktops:
+                    self.button(("✓ " if did == cur else "   ") + name, self.pick_desktop, did, name, note)
         if self.changed:
             if HANDHELD:
                 self.heading("Apply")
@@ -729,6 +788,15 @@ class Session(Page):
             else:
                 self.note("The frontend change applies the next time handheld mode starts.")
         self.focus_first()
+
+    def pick_desktop(self, did, name, note):
+        cur = current_desktop()
+        if did == cur:
+            self.say(f"{name} is the desktop now."); return
+        if not HANDHELD:
+            self.say("Switch desktops from handheld mode: the desktop you are using now would be removed."); return
+        names = dict((d, n) for d, n, _ in list_desktops())
+        self.app.push(DesktopSwitch(self.app, did, name, note, names.get(cur, cur)))
 
     def set_frontend(self, value):
         conf_set("TEKNIX_FRONTEND", value)
