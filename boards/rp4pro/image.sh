@@ -33,11 +33,13 @@ configure() {
   mkdir -p "$R/mnt/rp4boot"
   if [ "${ROOT_FS:-ext4}" = btrfs ]; then
     # the initramfs (m7) mounts all three, and the system's subvolume (/run/teknix-system says which); these lines
-    # only tell systemd: / stays read-only, and /var grows the filesystem into the rest of the card at first boot
+    # only tell systemd: /var grows the filesystem into the rest of the card at first boot.
+    # No line for /: systemd-remount-fs would remount it "ro", and on btrfs a remount sets the whole filesystem
+    # read-only, /var and /home with it (2026-12-25: no journal, no ssh host keys). / is read-only anyway: the
+    # initramfs mounts it ro and the system subvolume is a read-only snapshot.
     cat > "$R/etc/fstab" <<'F'
 # <device>              <dir>          <type> <options>                                              <dump> <fsck>
-LABEL=rp4root           /              btrfs  ro,noatime,compress=zstd:1                             0 0
-LABEL=rp4root           /var           btrfs  noatime,compress=zstd:1,subvol=@var,x-systemd.growfs   0 0
+LABEL=rp4root           /var          btrfs  noatime,compress=zstd:1,subvol=@var,x-systemd.growfs   0 0
 LABEL=rp4root           /home          btrfs  noatime,compress=zstd:1,subvol=@home                   0 0
 LABEL=RP4BOOT           /mnt/rp4boot   vfat   rw,noatime,nofail,x-systemd.device-timeout=5s,umask=0022 0 2
 F
