@@ -37,3 +37,7 @@ sdl2_ttf
 sdl2_image
 sdl2_mixer
 sdl2_gfx
+# tools PortMaster's port scripts and patchers expect (handheld firmwares ship them)
+zip
+unzip
+jq
