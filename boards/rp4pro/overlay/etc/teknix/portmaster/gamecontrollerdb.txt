@@ -1,0 +1,3 @@
+# RP4 Pro: the built-in controller for PortMaster's ports (mod_TekNix.txt). Nintendo labels, as in Pegasus:
+# A (right) confirms, B (bottom) goes back; X and Y follow their labels too.
+19008149222000000130000001000000,Retroid Pocket Controller,a:b1,b:b0,x:b3,y:b2,back:b6,guide:b8,start:b7,leftstick:b9,rightstick:b10,leftshoulder:b4,rightshoulder:b5,dpup:b11,dpdown:b12,dpleft:b13,dpright:b14,leftx:a0,lefty:a1,rightx:a3,righty:a4,lefttrigger:a2,righttrigger:a5,platform:Linux,

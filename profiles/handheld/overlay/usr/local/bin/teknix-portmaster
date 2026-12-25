@@ -29,7 +29,12 @@ find "$PM" -maxdepth 1 -type f ! -name '*.txt' ! -name '*.xml' ! -name '*.png' -
 
 bash "$PM/PortMaster.sh"; rc=$?
 
-for d in "$PORTS"/*/; do [ -e "$d/noload.txt" ] || : > "$d/noload.txt"; done
+# PortMaster makes the ports' files executable only on ext4/ext3/overlay (chmod -R 777); /home is btrfs here
+for d in "$PORTS"/*/; do
+  [ "$d" = "$PM/" ] || chmod -R u+rwX,go+rX,u+x "$d"
+  [ -e "$d/noload.txt" ] || : > "$d/noload.txt"
+done
+chmod a+rx "$PORTS"/*.sh 2>/dev/null
 if [ "$(ports)" != "$before" ] && systemctl is-active -q teknix-handheld.service; then
   echo "ports changed: restarting the frontend"
   systemctl restart --no-block teknix-handheld.service

@@ -14,3 +14,17 @@ export PM_CAN_MOUNT="N"
 case ":$PATH:" in *:/usr/share/teknix/portmaster/bin:*) ;; *) export PATH="/usr/share/teknix/portmaster/bin:$PATH" ;; esac
 export GPTOKEYB2="env LD_PRELOAD=$controlfolder/libinterpose.${DEVICE_ARCH}.so $controlfolder/gptokeyb2 $ESUDOKILL2"
 export GPTOKEYB="$controlfolder/gptokeyb $ESUDOKILL"
+
+# Controls: control.txt's get_controls (run by each port right after this file) found no entry for an unknown
+# device and put the whole gamecontrollerdb (~470 KB) into SDL_GAMECONTROLLERCONFIG: past Linux's 128 KB limit for
+# one variable, so every program the port started failed with "Argument list too long". Here: the board's own
+# mappings (/etc/teknix/portmaster/gamecontrollerdb.txt, a few lines), else none (SDL maps the pad itself).
+get_controls() {
+  ANALOGSTICKS="2"
+  LOWRES="N"
+  DEVICE=""; param_device="teknix"
+  export SDL_GAMECONTROLLERCONFIG_FILE="${XDG_RUNTIME_DIR:-/tmp}/teknix-gamecontrollerdb.txt"
+  grep -v '^#' /etc/teknix/portmaster/gamecontrollerdb.txt 2>/dev/null | grep . > "$SDL_GAMECONTROLLERCONFIG_FILE"
+  DEVICE=$(head -c 32 "$SDL_GAMECONTROLLERCONFIG_FILE")
+  sdl_controllerconfig="$(< "$SDL_GAMECONTROLLERCONFIG_FILE")"
+}
