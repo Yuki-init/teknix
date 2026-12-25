@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Network Info (TekNix)
-Comment=Addresses, USB network and SSH
-Exec=/usr/local/bin/teknix-tools network
-Icon=network-workgroup
-Categories=Settings;

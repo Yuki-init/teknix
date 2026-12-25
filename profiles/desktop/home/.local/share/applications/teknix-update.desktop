@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Update System (TekNix)
-Comment=pacman -Syu, keeping TekNix's own builds (TekNix Tools > Update System)
-Exec=/usr/local/bin/teknix-tools update
-Icon=system-software-update
-Categories=System;

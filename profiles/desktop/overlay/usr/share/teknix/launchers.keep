@@ -1,0 +1,48 @@
+# Launchers shown in desktop mode (teknix-launchers). Everything else installed in /usr/share/applications is
+# hidden from the app menus (still opens files, still runs from a terminal). One desktop-file name per line,
+# shell patterns allowed. Your own launchers in ~/.local/share/applications are always shown.
+# Local additions: /etc/teknix/launchers.keep (same format).
+
+# TekNix
+teknix-tools.desktop
+teknix-handheld.desktop
+
+# a terminal
+org.kde.konsole.desktop
+foot.desktop
+Alacritty.desktop
+com.mitchellh.ghostty.desktop
+kitty.desktop
+org.gnome.Console.desktop
+org.gnome.Terminal.desktop
+xfce4-terminal.desktop
+mate-terminal.desktop
+qterminal.desktop
+com.system76.CosmicTerm.desktop
+org.gnome.Ptyxis.desktop
+terminology.desktop
+tilix.desktop
+
+# a file manager
+org.kde.dolphin.desktop
+org.gnome.Nautilus.desktop
+thunar.desktop
+caja-browser.desktop
+nemo.desktop
+pcmanfm-qt.desktop
+com.system76.CosmicFiles.desktop
+
+# the desktop's settings
+systemsettings.desktop
+org.gnome.Settings.desktop
+xfce-settings-manager.desktop
+mate-control-center.desktop
+lxqt-config.desktop
+cinnamon-settings.desktop
+budgie-control-center.desktop
+com.system76.CosmicSettings.desktop
+
+# a web browser, if one is installed
+firefox.desktop
+chromium.desktop
+org.mozilla.firefox.desktop

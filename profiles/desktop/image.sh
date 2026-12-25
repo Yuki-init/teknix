@@ -5,6 +5,8 @@ configure() {
   # when another desktop replaces it
   list "$L/packages.txt" > "$R/usr/share/teknix/desktops/omarchy.packages"
   mkdir -p "$R/var/lib/teknix/desktop"; echo omarchy > "$R/var/lib/teknix/desktop/current"
+  # minimal app menus (/usr/share/teknix/launchers.keep); the pacman hook keeps them so after updates
+  in_root /usr/local/bin/teknix-launchers
 }
 
 user_setup() {

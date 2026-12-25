@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=TekNix Tools
+Comment=Wi-Fi, Bluetooth, network, performance, frontend & desktop, update
+Exec=/usr/local/bin/teknix-tools
+Icon=preferences-system
+Categories=Settings;System;

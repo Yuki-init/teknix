@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Wi-Fi (TekNix)
-Comment=Connect to a Wi-Fi network
-Exec=/usr/local/bin/teknix-tools wifi
-Icon=network-wireless
-Categories=Settings;

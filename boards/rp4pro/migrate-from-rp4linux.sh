@@ -79,7 +79,7 @@ S
 fi
 sed -i 's/rp4-powerkey.service/teknix-powerkey.service/' \$H/.config/hypr/bindings.lua
 EOF
-for f in teknix-handheld.desktop teknix-update.desktop; do
+for f in teknix-handheld.desktop teknix-tools.desktop; do
   scp -q "$T/profiles/desktop/home/.local/share/applications/$f" "$DEV:/home/alarm/.local/share/applications/$f"
 done
 ssh_dev 'chown alarm:alarm /home/alarm/.local/share/applications/teknix-*.desktop

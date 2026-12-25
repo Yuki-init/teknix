@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Performance (TekNix)
-Comment=Power profile: power saver, balanced or performance
-Exec=/usr/local/bin/teknix-tools power
-Icon=power-profile-balanced
-Categories=Settings;
