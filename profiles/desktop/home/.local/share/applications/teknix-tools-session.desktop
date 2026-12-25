@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Frontend & Desktop (TekNix)
+Comment=Pick the handheld frontend and the desktop, or handheld-only mode
+Exec=/usr/local/bin/teknix-tools session
+Icon=preferences-desktop
+Categories=Settings;

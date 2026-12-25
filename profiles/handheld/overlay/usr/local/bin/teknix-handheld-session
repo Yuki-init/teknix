@@ -4,11 +4,14 @@
 # The board sets the panel and game sizes (GS_OUT, GS_GAME) and any GPU environment in a drop-in,
 # /etc/systemd/system/teknix-handheld.service.d/<board>.conf, or in /etc/teknix/session.d/*.sh.
 for f in /etc/teknix/session.d/*.sh; do [ -r "$f" ] && . "$f"; done
+# the user's own choices (teknix-tools "Frontend & desktop"), over the system's: TEKNIX_FRONTEND, TEKNIX_HANDHELD_ONLY
+[ -r "$HOME/.config/teknix/session.conf" ] && . "$HOME/.config/teknix/session.conf"
 export LIBSEAT_BACKEND=seatd
 GS_OUT=${GS_OUT:-}
 GS_GAME=${GS_GAME:-}
 GS_EXTRA=${GS_EXTRA:-}
-# The front end: ES-DE unless TEKNIX_FRONTEND names another command (e.g. pegasus-fe), set in /etc/teknix/session.d/*.sh.
+# The front end: ES-DE unless TEKNIX_FRONTEND names another command (e.g. teknix-pegasus), set in
+# /etc/teknix/session.d/*.sh or ~/.config/teknix/session.conf.
 TEKNIX_FRONTEND=${TEKNIX_FRONTEND:-es-de}
 cd "$HOME"
 exec gamescope --backend drm $GS_OUT $GS_GAME $GS_EXTRA -- $TEKNIX_FRONTEND "$@"

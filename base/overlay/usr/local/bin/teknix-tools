@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
 
-  teknix-tools [wifi | bluetooth | network | power | update | android]     (no page: the tools menu)
+  teknix-tools [wifi | bluetooth | network | power | session | update | android]     (no page: the tools menu)
 
 Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
 from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
@@ -13,7 +13,7 @@ Back ends, run as alarm: nmcli (NetworkManager, Wi-Fi through iwd), bluetoothctl
 (power-profiles-daemon), systemctl (sshd, teknix-update.service). /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
 Started from ~/ROMs/tools/*.sh (ES-DE, Pegasus) and ~/.local/share/applications/teknix-*.desktop.
 """
-import fcntl, glob, os, re, struct, subprocess, sys, threading
+import fcntl, glob, os, re, shutil, struct, subprocess, sys, threading
 
 HANDHELD = os.environ.get("XDG_CURRENT_DESKTOP", "").lower() == "gamescope" or "GAMESCOPE_WAYLAND_DISPLAY" in os.environ \
     or os.environ.get("TEKNIX_TOOLS_FULLSCREEN") == "1"
@@ -678,6 +678,80 @@ class Update(Page):
         return self.running and act == "back"   # B does not leave while pacman runs
 
 
+SESSION_CONF = os.path.expanduser("~/.config/teknix/session.conf")
+HIDDEN_TOOLS = os.path.expanduser("~/.local/share/teknix/hidden-tools")
+FRONTENDS = [("es-de", "ES-DE", "es-de"), ("teknix-pegasus", "Pegasus", "pegasus-fe")]   # value, name, binary
+
+
+def conf_get():
+    """TEKNIX_* settings as the handheld session sees them: /etc/teknix/session.d/*.sh, then the user's file."""
+    script = 'set -a; for f in /etc/teknix/session.d/*.sh; do [ -r "$f" ] && . "$f"; done; ' \
+             '[ -r "$1" ] && . "$1"; env | grep ^TEKNIX_ || true'
+    out = subprocess.run(["sh", "-c", script, "sh", SESSION_CONF], capture_output=True, text=True).stdout
+    return dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
+
+
+def conf_set(key, value):
+    os.makedirs(os.path.dirname(SESSION_CONF), exist_ok=True)
+    try:
+        lines = open(SESSION_CONF).read().splitlines()
+    except OSError:
+        lines = ["# TekNix session choices, written by teknix-tools (Frontend & desktop); read by the handheld session"]
+    lines = [l for l in lines if not l.startswith(key + "=")] + [f"{key}={value}"]
+    with open(SESSION_CONF + ".new", "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(SESSION_CONF + ".new", SESSION_CONF)
+
+
+class Session(Page):
+    title = "Frontend & desktop"
+
+    def refresh(self, changed=False):
+        self.changed = changed or getattr(self, "changed", False)
+        c = conf_get()
+        fe = c.get("TEKNIX_FRONTEND", "es-de")
+        only = c.get("TEKNIX_HANDHELD_ONLY") == "1"
+        self.clear()
+        self.say("")
+        self.heading("Frontend (handheld mode)")
+        for value, name, binary in FRONTENDS:
+            if shutil.which(binary) or shutil.which(value):
+                self.button(("✓ " if value == fe else "   ") + name, self.set_frontend, value)
+        self.heading("Desktop mode")
+        self.button("Handheld only: on (desktop mode is off)" if only else "Handheld only: off (desktop mode is on)",
+                    self.set_only, not only)
+        if not only:
+            self.note("Desktop: Omarchy (Hyprland). Choosing another desktop is coming next.")
+        if self.changed:
+            if HANDHELD:
+                self.heading("Apply")
+                self.button("Restart the frontend now", self.restart)
+            else:
+                self.note("The frontend change applies the next time handheld mode starts.")
+        self.focus_first()
+
+    def set_frontend(self, value):
+        conf_set("TEKNIX_FRONTEND", value)
+        self.refresh(changed=True)
+
+    def set_only(self, on):
+        conf_set("TEKNIX_HANDHELD_ONLY", "1" if on else "0")
+        # the Tools entry for desktop mode goes away with it (ES-DE and Pegasus list ~/ROMs/tools)
+        entry, hidden = os.path.expanduser("~/ROMs/tools/Desktop Mode.sh"), os.path.join(HIDDEN_TOOLS, "Desktop Mode.sh")
+        try:
+            if on and os.path.exists(entry):
+                os.makedirs(HIDDEN_TOOLS, exist_ok=True); os.replace(entry, hidden)
+            elif not on and os.path.exists(hidden):
+                os.replace(hidden, entry)
+        except OSError as e:
+            self.say(f"Could not move the Desktop Mode entry: {e}")
+        self.refresh(changed=True)
+
+    def restart(self):
+        self.say("Restarting the frontend…")
+        run(["systemctl", "restart", "--no-block", "teknix-handheld.service"])
+
+
 class Android(Page):
     title = "Reboot to Android"
 
@@ -703,7 +777,8 @@ class Android(Page):
         run(["systemctl", "start", "teknix-reboot-android.service"], done, timeout=120)
 
 
-PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Power, "update": Update}
+PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Power, "session": Session,
+         "update": Update}
 if os.path.exists("/usr/local/bin/teknix-reboot-android"):   # boards that can switch to Android (RP4 Pro, kernel m10)
     PAGES["android"] = Android
 

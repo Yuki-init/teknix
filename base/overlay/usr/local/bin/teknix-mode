@@ -5,8 +5,12 @@
 # Called from ES-DE (~/ROMs/tools/Desktop Mode.sh), the desktop's app launcher (teknix-handheld.desktop) and board
 # dock detection. alarm may start the two units without a password (/etc/polkit-1/rules.d/50-teknix-mode.rules). The
 # units conflict, so starting one ends the other's session (including the caller): hence --no-block.
+# "Handheld only" (teknix-tools, TEKNIX_HANDHELD_ONLY=1 in alarm's ~/.config/teknix/session.conf): no desktop mode,
+# whoever asks (ES-DE, the launcher, docking).
+handheld_only() { grep -qs '^TEKNIX_HANDHELD_ONLY=1' "$(getent passwd alarm | cut -d: -f6)/.config/teknix/session.conf"; }
 case "$1" in
-desktop)  exec systemctl start --no-block teknix-desktop.service ;;
+desktop)  if handheld_only; then echo "desktop mode is off (handheld only): teknix-tools > Frontend & desktop" >&2; exit 1; fi
+          exec systemctl start --no-block teknix-desktop.service ;;
 handheld) exec systemctl start --no-block teknix-handheld.service ;;
 status)   systemctl is-active -q teknix-desktop && echo desktop || { systemctl is-active -q teknix-handheld && echo handheld || echo none; } ;;
 *)        echo "usage: $0 desktop|handheld|status" >&2; exit 2 ;;
