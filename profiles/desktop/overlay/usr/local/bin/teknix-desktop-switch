@@ -84,6 +84,9 @@ for f in "$H"/.local/share/applications/*.desktop; do
   runuser -u $U -- mkdir -p "$LB" && mv "$f" "$LB/" && echo "launcher without its program: ${f##*/} -> $LB"
 done
 set --
+# the menus' caches still list what went: rebuilt (KDE's ksycoca at the next desktop start)
+runuser -u $U -- update-desktop-database -q "$H/.local/share/applications" 2>/dev/null || true
+rm -f "$H"/.cache/ksycoca*
 
 say "5/6 checking what TekNix needs"
 pacman -T power-profiles-daemon >/dev/null || pacman -S --needed --noconfirm power-profiles-daemon
