@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Bluetooth (TekNix)
+Comment=Pair and connect controllers and headphones
+Exec=/usr/local/bin/teknix-tools bluetooth
+Icon=bluetooth
+Categories=Settings;

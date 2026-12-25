@@ -1,0 +1,18 @@
+// teknix-tools (Wi-Fi, Performance, Network info): user alarm may, without a password and from any session
+// (handheld mode's gamescope session is not always "active" to polkit):
+//   - manage Wi-Fi with NetworkManager (scan, connect, save and forget networks, turn the radio on and off),
+//   - pick a power profile (power-profiles-daemon),
+//   - start and stop sshd (Network info's SSH switch; it stays enabled, so the next start turns it on again).
+polkit.addRule(function (action, subject) {
+    if (subject.user != "alarm") return;
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
+        action.id == "net.hadess.PowerProfiles.switch-profile" ||
+        action.id == "org.freedesktop.UPower.PowerProfiles.switch-profile") {
+        return polkit.Result.YES;
+    }
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "sshd.service" &&
+        ["start", "stop"].indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+});

@@ -1,0 +1,790 @@
+#!/usr/bin/python3 -I
+"""teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
+
+  teknix-tools [wifi | bluetooth | network | power | update]     (no page: the tools menu)
+
+Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
+from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
+deletes a character on the keyboard), Y switches upper case on the keyboard, Start finishes typing. A and B follow
+ES-DE's "swap buttons" setting (InputSwapButtons), so they work as they do in the frontend.
+Desktop mode: an ordinary window; mouse and keyboard work, and so does a controller while the window is active.
+
+Back ends, run as alarm: nmcli (NetworkManager, Wi-Fi through iwd), bluetoothctl (BlueZ), powerprofilesctl
+(power-profiles-daemon), systemctl (sshd, teknix-update.service). /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
+Started from ~/ROMs/tools/*.sh (ES-DE, Pegasus) and ~/.local/share/applications/teknix-*.desktop.
+"""
+import fcntl, glob, os, re, struct, subprocess, sys, threading
+
+HANDHELD = os.environ.get("XDG_CURRENT_DESKTOP", "").lower() == "gamescope" or "GAMESCOPE_WAYLAND_DISPLAY" in os.environ \
+    or os.environ.get("TEKNIX_TOOLS_FULLSCREEN") == "1"
+if HANDHELD:   # GTK's GL and Vulkan renderers fail under gamescope's Xwayland; software drawing is plenty here
+    os.environ.setdefault("GSK_RENDERER", "cairo")
+
+import gi  # noqa: E402
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+try:
+    gi.require_version("GLibUnix", "2.0")
+    from gi.repository import GLibUnix  # noqa: E402
+    fd_add = GLibUnix.fd_add_full
+except (ImportError, ValueError):
+    fd_add = GLib.unix_fd_add_full
+
+
+# ---------------------------------------------------------------- commands
+
+def run(cmd, done=None, timeout=60):
+    """Runs cmd (a list) in a thread; done(rc, stdout, stderr) is called in the GTK main loop."""
+    def work():
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            r = (p.returncode, p.stdout, p.stderr)
+        except subprocess.TimeoutExpired:
+            r = (124, "", "timed out")
+        except OSError as e:
+            r = (127, "", str(e))
+        if done:
+            GLib.idle_add(lambda: (done(*r), False)[1])
+    threading.Thread(target=work, daemon=True).start()
+
+
+def terse(line):
+    """Splits one line of nmcli -t output: fields separated by ':', with '\\:' and '\\\\' escaped."""
+    out, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur += ch; esc = False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append(cur); cur = ""
+        else:
+            cur += ch
+    out.append(cur)
+    return out
+
+
+def first_line(text):
+    text = (text or "").strip()
+    return text.splitlines()[-1] if text else ""
+
+
+# ---------------------------------------------------------------- controller (evdev, standard library only)
+
+EVENT = struct.Struct("llHHi")
+ABSINFO = struct.Struct("6i")
+EV_KEY, EV_ABS = 1, 3
+BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST = 0x130, 0x131, 0x133, 0x134
+BTN_TL, BTN_TR, BTN_SELECT, BTN_START = 0x136, 0x137, 0x13a, 0x13b
+BTN_DPAD = {0x220: "up", 0x221: "down", 0x222: "left", 0x223: "right"}
+ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x10, 0x11
+
+
+def _ioc(direction, nr, size):
+    return (direction << 30) | (size << 16) | (ord("E") << 8) | nr
+
+
+def esde_swapped():
+    try:
+        s = open(os.path.expanduser("~/ES-DE/settings/es_settings.xml")).read()
+        return re.search(r'name="InputSwapButtons" value="true"', s) is not None
+    except OSError:
+        return False
+
+
+class Pad:
+    """Every input device with gamepad buttons; calls handler(action) with up/down/left/right/ok/back/x/y/start/l/r.
+    Directions repeat while held."""
+
+    def __init__(self, handler):
+        self.handler = handler
+        ok, back = (BTN_EAST, BTN_SOUTH) if esde_swapped() else (BTN_SOUTH, BTN_EAST)
+        self.keys = {ok: "ok", back: "back", BTN_NORTH: "x", BTN_WEST: "y", BTN_START: "start",
+                     BTN_TL: "l", BTN_TR: "r", **BTN_DPAD}
+        self.held = None; self.timer = 0; self.axes = {}; self.stick = {}
+        for path in sorted(glob.glob("/dev/input/event*")):
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                continue
+            bits = bytearray(96)
+            try:
+                fcntl.ioctl(fd, _ioc(2, 0x20 + EV_KEY, len(bits)), bits)
+            except OSError:
+                os.close(fd); continue
+            if not (bits[BTN_SOUTH // 8] >> (BTN_SOUTH % 8)) & 1:
+                os.close(fd); continue
+            for code in (ABS_X, ABS_Y):
+                info = bytearray(ABSINFO.size)
+                try:
+                    fcntl.ioctl(fd, _ioc(2, 0x40 + code, ABSINFO.size), info)
+                    _, lo, hi, *_ = ABSINFO.unpack(info)
+                    if hi > lo:
+                        self.axes[(fd, code)] = (lo, hi)
+                except OSError:
+                    pass
+            fd_add(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN, self.read, fd)
+
+    def read(self, fd, _cond, *_):
+        try:
+            data = os.read(fd, EVENT.size * 64)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False                       # unplugged
+        for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+            _, _, typ, code, val = EVENT.unpack_from(data, i)
+            if typ == EV_KEY and code in self.keys:
+                act = self.keys[code]
+                if act in ("up", "down", "left", "right"):
+                    self.direction(act if val else None, act)
+                elif val == 1:
+                    self.handler(act)
+            elif typ == EV_ABS and code in (ABS_HAT0X, ABS_HAT0Y):
+                neg, pos = ("left", "right") if code == ABS_HAT0X else ("up", "down")
+                self.direction(neg if val < 0 else pos if val > 0 else None, neg, pos)
+            elif typ == EV_ABS and (fd, code) in self.axes:
+                lo, hi = self.axes[(fd, code)]
+                mid, half = (lo + hi) / 2, (hi - lo) / 2
+                pos = (val - mid) / half
+                neg_a, pos_a = ("left", "right") if code == ABS_X else ("up", "down")
+                state = neg_a if pos < -0.6 else pos_a if pos > 0.6 else None
+                if state != self.stick.get(code):
+                    self.stick[code] = state
+                    self.direction(state, neg_a, pos_a)
+        return True
+
+    def direction(self, act, *mine):
+        """Press (act) or release (act None) of a direction; mine: the directions this control owns."""
+        if act is None:
+            if self.held in mine:
+                self.held = None
+                if self.timer:
+                    GLib.source_remove(self.timer); self.timer = 0
+            return
+        if act == self.held:
+            return
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.held = act
+        self.handler(act)
+        self.timer = GLib.timeout_add(380, self.repeat_start)
+
+    def repeat_start(self):
+        self.timer = GLib.timeout_add(110, self.repeat)
+        return False
+
+    def repeat(self):
+        if self.held:
+            self.handler(self.held)
+            return True
+        self.timer = 0
+        return False
+
+
+# ---------------------------------------------------------------- pages
+
+class Page:
+    title = ""
+
+    def __init__(self, app):
+        self.app = app
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.status = Gtk.Label(xalign=0, wrap=True, css_classes=["status"])
+        self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.box.append(self.status)
+        self.box.append(self.rows)
+
+    def hint(self):
+        return "A: choose    B: back"
+
+    def clear(self):
+        while (c := self.rows.get_first_child()):
+            self.rows.remove(c)
+
+    def heading(self, text):
+        self.rows.append(Gtk.Label(label=text, xalign=0, css_classes=["section"]))
+
+    def button(self, text, cb, *args, sub=None):
+        b = Gtk.Button()
+        box = Gtk.Box(spacing=12)
+        box.append(Gtk.Label(label=text, xalign=0, hexpand=True, ellipsize=3))
+        if sub:
+            box.append(Gtk.Label(label=sub, xalign=1, css_classes=["dim"]))
+        b.set_child(box)
+        b.connect("clicked", lambda *_: cb(*args))
+        self.rows.append(b)
+        return b
+
+    def note(self, text):
+        self.rows.append(Gtk.Label(label=text, xalign=0, wrap=True, css_classes=["dim"]))
+
+    def say(self, text):
+        self.status.set_label(text)
+
+    def shown(self):
+        self.refresh()
+
+    def refresh(self):
+        pass
+
+    def action(self, act):
+        """Page-specific buttons (x, y, start); True if handled."""
+        return False
+
+    def focus_first(self):
+        c = self.rows.get_first_child()
+        while c is not None and not c.get_focusable():
+            c = c.get_next_sibling()
+        if c is not None:
+            c.grab_focus()
+
+
+class Menu(Page):
+    title = "TekNix tools"
+
+    def refresh(self):
+        self.clear()
+        self.say("")
+        for key, cls in PAGES.items():
+            self.button(cls.title, self.app.open, key)
+        self.button("Close", self.app.quit)
+        self.focus_first()
+
+
+class Choice(Page):
+    """A short list of actions for one item, e.g. Connect / Forget / Cancel."""
+
+    def __init__(self, app, title, text, actions):
+        super().__init__(app)
+        self.title = title
+        self.say(text)
+        for label, cb in actions:
+            self.button(label, self.pick, cb)
+        self.button("Cancel", self.app.back)
+
+    def pick(self, cb):
+        self.app.back()
+        cb()
+
+    def refresh(self):
+        self.focus_first()
+
+
+class Keyboard(Page):
+    """On-screen keyboard for one line of text (a Wi-Fi password)."""
+    LAYERS = [["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"],
+              ["!@#$%^&*()", "-_=+[]{}\\|", ";:'\",.<>/?", "`~"]]
+
+    def __init__(self, app, title, prompt, done, secret=True):
+        super().__init__(app)
+        self.title = title; self.done = done; self.shift = False; self.layer = 0
+        self.say(prompt)
+        self.entry = Gtk.Entry(visibility=not secret, hexpand=True)
+        self.entry.connect("activate", lambda *_: self.finish())
+        self.box.insert_child_after(self.entry, self.status)
+        self.grid = Gtk.Grid(row_spacing=6, column_spacing=6, column_homogeneous=True)
+        self.rows.append(self.grid)
+        self.build()
+
+    def hint(self):
+        return "A: type    X: delete    Y: upper case    Start: done    B: cancel"
+
+    def build(self):
+        while (c := self.grid.get_first_child()):
+            self.grid.remove(c)
+        for r, row in enumerate(self.LAYERS[self.layer]):
+            for c, ch in enumerate(row):
+                ch = ch.upper() if self.shift else ch
+                b = Gtk.Button(label=ch, css_classes=["key"])
+                b.connect("clicked", lambda _b, ch=ch: self.type(ch))
+                self.grid.attach(b, c, r, 1, 1)
+        specials = [("Shift", self.toggle_shift, 2), ("123/#+" if self.layer == 0 else "abc", self.toggle_layer, 2),
+                    ("Space", lambda: self.type(" "), 2), ("Delete", self.delete, 2),
+                    ("Show" if not self.entry.get_visibility() else "Hide", self.toggle_show, 1), ("Done", self.finish, 1)]
+        col = 0
+        for label, cb, w in specials:
+            b = Gtk.Button(label=label, css_classes=["key"])
+            b.connect("clicked", lambda _b, cb=cb: cb())
+            self.grid.attach(b, col, 4, w, 1)
+            col += w
+
+    def refresh(self):
+        self.grid.get_child_at(0, 1).grab_focus()
+
+    def keep_focus(self, fn):
+        f = self.app.win.get_focus()
+        pos = None
+        if f is not None and f.get_parent() is self.grid:
+            pos = self.grid.query_child(f)[:2]
+        fn()
+        if pos and (w := self.grid.get_child_at(*pos)):
+            w.grab_focus()
+
+    def type(self, ch):
+        p = self.entry.get_position() if self.entry.has_focus() else len(self.entry.get_text())
+        self.entry.insert_text(ch, p)
+        self.entry.set_position(p + len(ch))
+
+    def delete(self):
+        t = self.entry.get_text()
+        self.entry.set_text(t[:-1])
+
+    def toggle_shift(self):
+        self.shift = not self.shift
+        self.keep_focus(self.build)
+
+    def toggle_layer(self):
+        self.layer = 1 - self.layer
+        self.keep_focus(self.build)
+
+    def toggle_show(self):
+        self.entry.set_visibility(not self.entry.get_visibility())
+        self.keep_focus(self.build)
+
+    def finish(self):
+        text = self.entry.get_text()
+        self.app.back()
+        self.done(text)
+
+    def action(self, act):
+        if act == "x":
+            self.delete()
+        elif act == "y":
+            self.toggle_shift()
+        elif act == "start":
+            self.finish()
+        else:
+            return False
+        return True
+
+
+class WiFi(Page):
+    title = "Wi-Fi"
+
+    def hint(self):
+        return "A: choose    X: scan again    B: back"
+
+    def refresh(self, rescan=False):
+        self.say("Looking for networks…")
+        self.busy = True
+
+        def got_radio(rc, out, err):
+            self.radio = out.strip() == "enabled"
+            if not self.radio:
+                return self.show([])
+            run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan",
+                 "yes" if rescan else "auto"], lambda rc, out, err: self.show(out.splitlines(), err if rc else ""))
+        run(["nmcli", "radio", "wifi"], got_radio)
+
+    def action(self, act):
+        if act == "x":
+            self.refresh(rescan=True)
+            return True
+        return False
+
+    def show(self, lines, err=""):
+        nets = {}
+        for line in lines:
+            f = terse(line)
+            if len(f) < 4 or not f[1]:
+                continue
+            use, ssid, sig, sec = f[0] == "*", f[1], int(f[2] or 0), f[3]
+            o = nets.get(ssid)
+            if o is None or sig > o["sig"] or use:
+                nets[ssid] = {"use": use or (o and o["use"]), "sig": sig, "sec": sec}
+        run(["nmcli", "-t", "-f", "NAME,TYPE", "con", "show"],
+            lambda rc, out, e: self.draw(nets, {terse(l)[0] for l in out.splitlines()
+                                                 if len(terse(l)) > 1 and terse(l)[1] == "802-11-wireless"}, err))
+
+    def draw(self, nets, known, err):
+        self.clear()
+        cur = next((s for s, n in nets.items() if n["use"]), None)
+        if not self.radio:
+            self.say("Wi-Fi is off.")
+        elif err:
+            self.say("Could not list networks: " + first_line(err))
+        else:
+            self.say(f"Connected to {cur}." if cur else "Not connected. Choose a network.")
+        self.button("Turn Wi-Fi off" if self.radio else "Turn Wi-Fi on", self.set_radio, not self.radio)
+        if self.radio:
+            self.button("Scan again", self.refresh, True)
+            self.heading("Networks")
+            for ssid, n in sorted(nets.items(), key=lambda kv: (not kv[1]["use"], -kv[1]["sig"])):
+                lock = "" if n["sec"] in ("", "--") else "  🔒"
+                tag = "connected · " if n["use"] else "saved · " if ssid in known else ""
+                self.button(ssid + lock, self.pick, ssid, n, ssid in known, sub=f"{tag}{n['sig']}%")
+            if not nets:
+                self.note("No networks found. Press X to scan again.")
+        self.focus_first()
+
+    def set_radio(self, on):
+        self.say("Turning Wi-Fi " + ("on…" if on else "off…"))
+        run(["nmcli", "radio", "wifi", "on" if on else "off"], lambda *r: self.after(r, "", rescan=on))
+
+    def pick(self, ssid, n, known):
+        if n["use"]:
+            self.app.push(Choice(self.app, ssid, f"Connected to {ssid}.",
+                                 [("Disconnect", lambda: self.disconnect()), ("Forget this network", lambda: self.forget(ssid))]))
+        elif known:
+            self.app.push(Choice(self.app, ssid, f"{ssid} is saved.",
+                                 [("Connect", lambda: self.up(ssid)), ("Forget this network", lambda: self.forget(ssid))]))
+        elif "802.1X" in n["sec"]:
+            self.say(f"{ssid} needs a username (802.1X, e.g. a company network): set it up in desktop mode.")
+        elif n["sec"] in ("", "--"):
+            self.connect(ssid, None)
+        else:
+            self.app.push(Keyboard(self.app, ssid, f"Password for {ssid}:", lambda pw: self.connect(ssid, pw)))
+
+    def connect(self, ssid, pw):
+        if pw == "":
+            return
+        self.say(f"Connecting to {ssid}…")
+        cmd = ["nmcli", "dev", "wifi", "connect", ssid] + (["password", pw] if pw else [])
+
+        def done(rc, out, err):
+            if rc:   # a failed first try leaves a profile with the wrong password behind
+                run(["nmcli", "con", "delete", "id", ssid])
+            self.after((rc, out, err), f"Connected to {ssid}.", wrong=bool(pw))
+        run(cmd, done, timeout=90)
+
+    def up(self, ssid):
+        self.say(f"Connecting to {ssid}…")
+        run(["nmcli", "con", "up", "id", ssid], lambda *r: self.after(r, f"Connected to {ssid}."), timeout=90)
+
+    def disconnect(self):
+        self.say("Disconnecting…")
+        run(["nmcli", "dev", "disconnect", "wlan0"], lambda *r: self.after(r, "Disconnected."))
+
+    def forget(self, ssid):
+        run(["nmcli", "con", "delete", "id", ssid], lambda *r: self.after(r, f"Forgot {ssid}."))
+
+    def after(self, r, ok_text, rescan=False, wrong=False):
+        rc, out, err = r
+        msg = ok_text if rc == 0 else ("Failed: " + (first_line(err) or first_line(out) or f"exit {rc}"))
+        if rc and wrong and re.search(r"secrets|password|802-11-wireless-security", err + out, re.I):
+            msg = "Failed: wrong password?"
+        self.refresh(rescan)
+        GLib.timeout_add(600, lambda: (self.say(msg), False)[1])
+
+
+class Bluetooth(Page):
+    title = "Bluetooth"
+
+    def hint(self):
+        return "A: choose    X: look for devices    B: back"
+
+    def action(self, act):
+        if act == "x":
+            self.scan()
+            return True
+        return False
+
+    def refresh(self, msg=None):
+        def got(rc, out, err):
+            powered = "Powered: yes" in out
+            if rc or "No default controller" in out + err:
+                self.clear(); self.say("No Bluetooth adapter found."); return
+            run(["bluetoothctl", "devices"], lambda rc, o1, e: run(["bluetoothctl", "devices", "Paired"],
+                lambda rc, o2, e: run(["bluetoothctl", "devices", "Connected"],
+                    lambda rc, o3, e: self.draw(powered, o1, o2, o3, msg))))
+        run(["bluetoothctl", "show"], got, timeout=10)
+
+    @staticmethod
+    def parse(text):
+        d = {}
+        for line in text.splitlines():
+            m = re.match(r"Device ([0-9A-F:]{17}) (.*)", line.strip())
+            if m:
+                d[m.group(1)] = m.group(2)
+        return d
+
+    def draw(self, powered, all_, paired, conn, msg):
+        self.clear()
+        all_, paired, conn = self.parse(all_), self.parse(paired), self.parse(conn)
+        self.say(msg or ("Bluetooth is on." if powered else "Bluetooth is off."))
+        self.button("Turn Bluetooth off" if powered else "Turn Bluetooth on", self.power, not powered)
+        if powered:
+            self.button("Look for devices", self.scan)
+            self.heading("Paired")
+            for mac, name in sorted(paired.items(), key=lambda kv: (mac not in conn, kv[1].lower())):
+                self.button(name, self.pick_paired, mac, name, mac in conn,
+                            sub="connected" if mac in conn else "")
+            if not paired:
+                self.note("None yet.")
+            new = {m: n for m, n in all_.items() if m not in paired and n.replace("-", ":") != m}
+            if new:
+                self.heading("Found (choose one to pair)")
+                for mac, name in sorted(new.items(), key=lambda kv: kv[1].lower()):
+                    self.button(name, self.pair, mac, name)
+        self.focus_first()
+
+    def power(self, on):
+        run(["bluetoothctl", "power", "on" if on else "off"], lambda *r: self.refresh())
+
+    def scan(self):
+        self.say("Looking for devices for 15 seconds… put the device in pairing mode now.")
+        run(["bluetoothctl", "--timeout", "15", "scan", "on"], lambda *r: self.refresh("Done looking."), timeout=30)
+
+    def pick_paired(self, mac, name, connected):
+        acts = [("Disconnect", lambda: self.cmd(["disconnect", mac], f"Disconnected {name}."))] if connected else \
+               [("Connect", lambda: self.cmd(["connect", mac], f"Connected {name}.", 30))]
+        acts.append(("Forget (unpair)", lambda: self.cmd(["remove", mac], f"Forgot {name}.")))
+        self.app.push(Choice(self.app, name, name, acts))
+
+    def pair(self, mac, name):
+        self.say(f"Pairing with {name}…")
+
+        def paired(rc, out, err):
+            if rc or "Failed" in out:
+                return self.refresh(f"Pairing with {name} failed: {first_line(err) or first_line(out)}")
+            run(["bluetoothctl", "trust", mac],
+                lambda *r: self.cmd(["connect", mac], f"Paired and connected {name}.", 30))
+        run(["bluetoothctl", "--timeout", "30", "pair", mac], paired, timeout=45)
+
+    def cmd(self, args, ok_text, timeout=15):
+        def done(rc, out, err):
+            bad = rc or re.search(r"Failed|not available|Error", out)
+            self.refresh(ok_text if not bad else f"Failed: {first_line(err) or first_line(out)}")
+        run(["bluetoothctl", "--timeout", str(timeout)] + args, done, timeout=timeout + 10)
+
+
+class Network(Page):
+    title = "Network info"
+
+    def refresh(self):
+        self.say("")
+        script = r"""
+hostname
+echo "wifi=$(nmcli -t -f GENERAL.CONNECTION dev show wlan0 2>/dev/null | cut -d: -f2-)"
+echo "wifiip=$(ip -4 -o addr show wlan0 2>/dev/null | awk '{print $4}' | paste -sd' ')"
+echo "usb=$(cat /sys/class/net/usb0/operstate 2>/dev/null)"
+echo "usbip=$(ip -4 -o addr show usb0 2>/dev/null | awk '{print $4}' | paste -sd' ')"
+echo "ssh=$(systemctl is-active sshd)"
+echo "sys=$(cat /run/teknix-system 2>/dev/null || sed -n 's/^IMAGE_VERSION=//p' /usr/lib/os-release)"
+echo "kernel=$(uname -r)"
+"""
+        run(["sh", "-c", script], self.draw)
+
+    def draw(self, rc, out, err):
+        lines = out.splitlines()
+        v = dict(l.split("=", 1) for l in lines[1:] if "=" in l)
+        self.clear()
+        rows = [("Name", lines[0] if lines else "?"),
+                ("Wi-Fi", v.get("wifi") or "not connected"), ("Wi-Fi address", v.get("wifiip") or "–"),
+                ("USB network", {"up": "connected", "down": "no computer"}.get(v.get("usb"), v.get("usb") or "off")),
+                ("USB address", v.get("usbip") or "–"),
+                ("SSH", "on" if v.get("ssh") == "active" else "off"),
+                ("TekNix", v.get("sys", "?")), ("Kernel", v.get("kernel", "?"))]
+        grid = Gtk.Grid(column_spacing=24, row_spacing=6)
+        for i, (k, val) in enumerate(rows):
+            grid.attach(Gtk.Label(label=k, xalign=0, css_classes=["dim"]), 0, i, 1, 1)
+            grid.attach(Gtk.Label(label=val, xalign=0, selectable=not HANDHELD), 1, i, 1, 1)
+        self.rows.append(grid)
+        on = v.get("ssh") == "active"
+        self.button("Turn SSH off until the next start" if on else "Turn SSH on", self.ssh, not on)
+        self.button("Refresh", self.refresh)
+        self.note("Log in from a computer with: ssh alarm@<address>  (key only, no passwords)")
+        self.focus_first()
+
+    def ssh(self, on):
+        run(["systemctl", "start" if on else "stop", "sshd.service"],
+            lambda rc, out, err: (self.refresh(), self.say("" if rc == 0 else "Failed: " + first_line(err))))
+
+
+class Power(Page):
+    title = "Performance"
+    NAMES = {"performance": "Performance (fastest, most battery)", "balanced": "Balanced",
+             "power-saver": "Power saver (longest battery)"}
+
+    def refresh(self):
+        run(["powerprofilesctl", "list"], self.draw)
+
+    def draw(self, rc, out, err):
+        self.clear()
+        if rc:
+            self.say("power-profiles-daemon is not running: " + first_line(err)); return
+        profiles = re.findall(r"^(\*?)\s*([a-z-]+):\s*$", out, re.M)
+        cur = next((p for s, p in profiles if s), None)
+        self.say(f"Now: {self.NAMES.get(cur, cur)}")
+        for star, p in profiles:
+            self.button(("✓ " if star else "   ") + self.NAMES.get(p, p), self.set, p)
+        if len(profiles) < 3:
+            self.note("Profiles this device does not support are not listed.")
+        self.focus_first()
+
+    def set(self, p):
+        run(["powerprofilesctl", "set", p],
+            lambda rc, out, err: (self.refresh(), self.say("Failed: " + first_line(err)) if rc else None))
+
+
+class Update(Page):
+    title = "Update System"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.log = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.CHAR,
+                                vexpand=True, focusable=False)
+        self.scroll = Gtk.ScrolledWindow(child=self.log, vexpand=True, min_content_height=300)
+        self.running = False; self.journal = None
+
+    def refresh(self):
+        if self.running:
+            return
+        self.clear()
+        self.say("Downloads and installs the latest packages (pacman -Syu). Keep the device charging.")
+        self.button("Start the update", self.start)
+        self.focus_first()
+
+    def start(self):
+        self.running = True
+        self.clear()
+        self.rows.append(self.scroll)
+        self.say("Updating… this can take a while.")
+        self.journal = subprocess.Popen(["journalctl", "-f", "-n0", "-o", "cat", "-u", "teknix-update.service"],
+                                        stdout=subprocess.PIPE, text=True)
+        fd = self.journal.stdout.fileno()
+        os.set_blocking(fd, False)
+        fd_add(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN | GLib.IOCondition.HUP, self.read)
+        GLib.timeout_add(500, lambda: (run(["systemctl", "start", "teknix-update.service"], self.done, timeout=7200),
+                                       False)[1])
+
+    def read(self, fd, cond, *_):
+        try:
+            text = os.read(fd, 65536).decode(errors="replace")
+        except BlockingIOError:
+            return True
+        if not text:
+            return False
+        buf = self.log.get_buffer()
+        buf.insert(buf.get_end_iter(), text)
+        self.log.scroll_to_mark(buf.get_insert(), 0, False, 0, 1)
+        return True
+
+    def done(self, rc, out, err):
+        def stop():
+            if self.journal:
+                self.journal.terminate(); self.journal = None
+            self.running = False
+            self.say("Update finished." if rc == 0 else
+                     "Update failed: see above, or in desktop mode: journalctl -u teknix-update")
+            b = self.button("Done", self.app.back)
+            b.grab_focus()
+            return False
+        GLib.timeout_add(1200, stop)
+
+    def action(self, act):
+        return self.running and act == "back"   # B does not leave while pacman runs
+
+
+PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Power, "update": Update}
+
+CSS = """
+window { background: #16161e; color: #c0caf5; }
+.title { font-size: 1.6em; font-weight: bold; margin: 4px 0 8px 0; }
+.section { font-weight: bold; margin-top: 12px; color: #7aa2f7; }
+.status { margin-bottom: 6px; }
+.dim { color: #9aa5ce; }
+.hint { color: #9aa5ce; margin-top: 8px; }
+button { background: #24283b; color: #c0caf5; border-radius: 8px; padding: 10px 16px; border: 2px solid transparent;
+         box-shadow: none; }
+button:hover { background: #2f3549; }
+button:focus, button:focus-visible { background: #3d59a1; border-color: #7aa2f7; color: #ffffff; outline: none; }
+button.key { padding: 8px 0; }
+entry { font-size: 1.3em; padding: 8px; background: #24283b; color: #c0caf5; }
+textview, textview text { background: #1a1b26; color: #c0caf5; }
+"""
+
+
+class App:
+    def __init__(self, start):
+        self.start = start
+        self.gtk = Gtk.Application(application_id=None)
+        self.gtk.connect("activate", self.activate)
+
+    def activate(self, gtk):
+        prov = Gtk.CssProvider()
+        prov.load_from_string(CSS + ("window { font-size: 26px; }" if HANDHELD else "window { font-size: 16px; }"))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), prov,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.win = Gtk.ApplicationWindow(application=gtk, title="TekNix tools", default_width=720, default_height=640)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=24, margin_bottom=16,
+                        margin_start=32, margin_end=32)
+        self.title = Gtk.Label(xalign=0, css_classes=["title"])
+        self.scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.hint = Gtk.Label(xalign=0, css_classes=["hint"])
+        outer.append(self.title); outer.append(self.scroll); outer.append(self.hint)
+        self.win.set_child(outer)
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self.key)
+        self.win.add_controller(keys)
+        self.stack = []
+        self.push(PAGES[self.start](self) if self.start else Menu(self))
+        if HANDHELD:
+            self.win.fullscreen()
+        self.win.present()
+        self.pad = Pad(self.on_pad)
+
+    def push(self, page):
+        self.stack.append(page)
+        self.show(page)
+
+    def show(self, page):
+        self.title.set_label(page.title)
+        self.hint.set_label(page.hint() if HANDHELD else "")
+        self.scroll.set_child(page.box)
+        page.shown()
+
+    def back(self):
+        if len(self.stack) > 1:
+            self.stack.pop()
+            self.show(self.stack[-1])
+        else:
+            self.quit()
+
+    def open(self, key):
+        self.push(PAGES[key](self))
+
+    def quit(self):
+        self.win.close()
+
+    def key(self, _c, keyval, _code, _state):
+        if keyval == Gdk.KEY_Escape and not isinstance(self.win.get_focus(), Gtk.Entry):
+            if not self.stack[-1].action("back"):
+                self.back()
+            return True
+        return False
+
+    def on_pad(self, act):
+        if not self.win.is_active() and not HANDHELD:
+            return
+        page = self.stack[-1]
+        if page.action(act):
+            return
+        dirs = {"up": Gtk.DirectionType.UP, "down": Gtk.DirectionType.DOWN,
+                "left": Gtk.DirectionType.LEFT, "right": Gtk.DirectionType.RIGHT}
+        if act in dirs:
+            if self.win.get_focus() is None:
+                page.focus_first()
+            else:
+                self.win.child_focus(dirs[act])
+        elif act == "ok":
+            f = self.win.get_focus()
+            if isinstance(f, Gtk.Button):
+                f.emit("clicked")
+            elif f is not None:
+                f.activate()
+        elif act == "back":
+            self.back()
+
+    def run(self):
+        return self.gtk.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else None
+    if arg in ("-h", "--help") or (arg and arg not in PAGES):
+        print(__doc__.strip().split("\n\n")[0] + "\n\n" + __doc__.strip().split("\n\n")[1].strip())
+        sys.exit(0 if arg in ("-h", "--help") else 2)
+    sys.exit(App(arg).run())
