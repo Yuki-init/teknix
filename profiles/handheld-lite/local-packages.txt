@@ -1,0 +1,4 @@
+# Our builds (recipes and builds in the teknix-packages repo): ES-DE's GL ES build and its image library.
+# name              recipe (teknix-packages/...)
+freeimage           freeimage
+emulationstation-de es-de-rp4

@@ -1,0 +1,76 @@
+#!/bin/bash
+# USB network to a computer over the device's USB-C port (USB device mode): a configfs NCM gadget, interface usb0.
+# The device is 10.55.0.1 and hands the computer an address (/etc/systemd/network/20-usb0.network): ssh alarm@10.55.0.1
+# Run by teknix-usbnet.service, which boards with a device-mode port enable. Not used on the RP4 Pro: its initramfs
+# makes the same link earlier in boot.
+#
+# The gadget is bound at boot. On the RK3566 a gadget bound with no cable in has a dead control endpoint ("dwc3
+# fcc00000.usb: failed to enable ep0out") and no computer can enumerate it; as ROCKNIX's usbgadget does, it is then
+# soft-disconnected, and soft-connected again when a computer is plugged in, which restarts the endpoint.
+# 60-teknix-usbnet.rules runs "teknix-usbnet cable" on cable and charger changes. Decisions go to the journal and to
+# /var/log/teknix-usbnet.log.
+set -eu
+G=/sys/kernel/config/usb_gadget/teknix
+LOG=/var/log/teknix-usbnet.log
+log() { echo "$*"; echo "$(cut -d' ' -f1 /proc/uptime)s $*" >> $LOG 2>/dev/null || true
+        logger -t teknix-usbnet "$*" 2>/dev/null || true; }
+cables() { for c in /sys/class/extcon/*/cable.*; do printf '%s=%s ' "$(cat $c/name)" "$(cat $c/state)"; done 2>/dev/null
+           for o in /sys/class/power_supply/*/online; do printf '%s=%s ' "$(basename "$(dirname $o)")" "$(cat $o)"; done 2>/dev/null; }
+
+# a computer (or at least a power source) on the port: the PHY's SDP/CDP cable, or a charger reporting online
+cable_in() {
+  local c o
+  for c in /sys/class/extcon/*/cable.*; do
+    case $(cat $c/name 2>/dev/null) in SDP|CDP) [ "$(cat $c/state)" = 1 ] && return 0 ;; esac
+  done
+  for o in /sys/class/power_supply/*charger*/online; do [ "$(cat $o 2>/dev/null)" = 1 ] && return 0; done
+  return 1
+}
+
+udc() { for i in $(seq 1 20); do U=$(ls /sys/class/udc 2>/dev/null | head -1); [ -n "$U" ] && return; sleep 0.5; done
+        log "no USB device controller"; exit 1; }
+
+# after a dead ep0: soft-disconnect with no cable, soft-connect with one (restarts the endpoint). "async" at boot,
+# where the first disconnect takes a few seconds; in the foreground from udev, which kills what a rule leaves behind.
+trigger() {
+  U=$(cat $G/UDC 2>/dev/null); [ -n "$U" ] || return 0
+  local t=/sys/kernel/debug/usb/$U/ep0out/transfer_type
+  [ -r $t ] || return 0                                     # not a DWC3 (the RK3566 quirk): nothing to do
+  grep -q control $t && return 0                            # endpoint working (or connected): leave it alone
+  if cable_in; then cmd=connect; else cmd=disconnect; fi
+  log "ep0 not running: soft $cmd $U ($(cables))"
+  if [ "${1:-}" = async ]; then echo $cmd > /sys/class/udc/$U/soft_connect & else echo $cmd > /sys/class/udc/$U/soft_connect; fi
+}
+
+case ${1:-start} in
+cable)
+  [ -d $G ] || exit 0                                       # not set up yet: the service triggers when it starts
+  log "cable change: $(cables)"
+  trigger; exit 0 ;;
+stop)
+  [ -d $G ] || exit 0
+  echo "" > $G/UDC 2>/dev/null || true
+  rm -f $G/configs/c.1/ncm.usb0; rmdir $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/ncm.usb0 $G/strings/0x409 $G
+  exit 0 ;;
+esac
+
+modprobe libcomposite
+[ -d /sys/kernel/config/usb_gadget ] || mount -t configfs none /sys/kernel/config
+[ -e $G/UDC ] && [ -n "$(cat $G/UDC)" ] && exit 0
+# addresses that stay the same on this device: locally administered, from the machine id
+h=$(sha256sum /etc/machine-id | cut -c1-8)
+mac() { echo "$1:$(echo "$h" | sed 's/\(..\)\(..\)\(..\)\(..\)/\1:\2:\3:\4/')"; }
+mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/ncm.usb0
+echo 0x1d6b > $G/idVendor            # Linux Foundation
+echo 0x0104 > $G/idProduct           # Multifunction Composite Gadget
+echo "TekNix" > $G/strings/0x409/manufacturer
+. /etc/teknix/board.conf 2>/dev/null || true
+echo "${BOARD_NAME:-TekNix device}" > $G/strings/0x409/product
+echo "$h" > $G/strings/0x409/serialnumber
+echo "USB network" > $G/configs/c.1/strings/0x409/configuration
+mac 02:54 > $G/functions/ncm.usb0/dev_addr
+mac 02:48 > $G/functions/ncm.usb0/host_addr
+[ -e $G/configs/c.1/ncm.usb0 ] || ln -s $G/functions/ncm.usb0 $G/configs/c.1/   # set up but unbound: restart is fine
+udc; echo "$U" > $G/UDC
+log "USB network on $U (usb0); $(cables)"
+trigger async

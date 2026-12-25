@@ -1,0 +1,42 @@
+From: TekNix <teknix@localhost>
+Subject: [PATCH] Input: adc-joystick - invert with the axis's own range
+
+adc_joystick_invert() is given the channel index, not the axis code, and reads the range of the input axis with
+that number. When the two differ, an inverted axis is mirrored around the wrong range: on the Powkiddy RGB30
+(channel 2 = ABS_Y, inverted) it reads ABS_Z's range of 0..0 and reports -raw (-539 at rest). Pass the code.
+
+---
+--- a/drivers/input/joystick/adc-joystick.c	2026-12-20 22:37:46.672055105 +0000
++++ b/drivers/input/joystick/adc-joystick.c	2026-12-20 22:37:46.683538759 +0000
+@@ -27,10 +27,10 @@
+ };
+ 
+ static int adc_joystick_invert(struct input_dev *dev,
+-			       unsigned int axis, int val)
++			       unsigned int code, int val)
+ {
+-	int min = input_abs_get_min(dev, axis);
+-	int max = input_abs_get_max(dev, axis);
++	int min = input_abs_get_min(dev, code);
++	int max = input_abs_get_max(dev, code);
+ 
+ 	return (max + min) - val;
+ }
+@@ -45,7 +45,7 @@
+ 		if (ret < 0)
+ 			return;
+ 		if (joy->axes[i].inverted)
+-			val = adc_joystick_invert(input, i, val);
++			val = adc_joystick_invert(input, joy->axes[i].code, val);
+ 		input_report_abs(input, joy->axes[i].code, val);
+ 	}
+ 	input_sync(input);
+@@ -95,7 +95,7 @@
+ 		else
+ 			val &= GENMASK(msb, 0);
+ 		if (joy->axes[i].inverted)
+-			val = adc_joystick_invert(joy->input, i, val);
++			val = adc_joystick_invert(joy->input, joy->axes[i].code, val);
+ 		input_report_abs(joy->input, joy->axes[i].code, val);
+ 	}
+ 

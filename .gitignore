@@ -16,3 +16,4 @@ aw87*_acf.bin
 # Personal content: ROMs, BIOS, saves
 /personal/
 __pycache__/
+/rocknix images/

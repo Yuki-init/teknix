@@ -1,0 +1,13 @@
+[Unit]
+Description=TekNix USB network to a computer (usb0, 10.55.0.1)
+After=systemd-modules-load.service
+Before=systemd-networkd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/teknix-usbnet start
+ExecStop=/usr/local/bin/teknix-usbnet stop
+
+[Install]
+WantedBy=multi-user.target

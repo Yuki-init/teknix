@@ -3,6 +3,8 @@
 #   uboot-extlinux  BL31 (TF-A from source, or a rkbin blob) + U-Boot -> out/<board>/$UBOOT_IMAGE + install.txt
 #   android-bootimg nothing here yet (rp4pro: the RP4 project builds its boot image)
 # Builds shared by several boards (one TF-A platform, one U-Boot defconfig) happen once, under work/build.
+# boards/<board>/uboot-patches/*.patch are applied in order, in a U-Boot worktree of the board's own
+# (work/src/uboot-<board>, reset to the pinned commit each build), built in work/build/uboot-<board>.
 set -euo pipefail
 cd "${TEKNIX:-$(dirname "$0")/..}"; T=$PWD
 board=${1:?usage: build-boot.sh <board>}
@@ -41,8 +43,17 @@ tfa:*)
 esac
 [ -f "$bl31" ] || { echo "$board: no BL31 at $bl31" >&2; exit 1; }
 
-# --- U-Boot (out-of-tree build per defconfig)
-ub=$T/work/build/uboot-$UBOOT_DEFCONFIG
+# --- U-Boot (out-of-tree build per defconfig, or per board when it has patches)
+us=$T/work/src/uboot; ub=$T/work/build/uboot-$UBOOT_DEFCONFIG; lock=uboot-$UBOOT_DEFCONFIG
+PATCHES=$(ls "$T/boards/$board/uboot-patches/"*.patch 2>/dev/null || true)
+if [ -n "$PATCHES" ]; then
+  w=$T/work/src/uboot-$board; head=$(git -C "$us" rev-parse HEAD)
+  [ -e "$w/.git" ] || git -C "$us" worktree add -q --relative-paths --detach "$w" "$head"
+  git -C "$w" checkout -q --detach "$head"; git -C "$w" reset -q --hard; git -C "$w" clean -qfdx
+  for p in $PATCHES; do git -C "$w" apply "$p" || { echo "$board: U-Boot patch does not apply: $p" >&2; exit 1; }
+    echo "$board: U-Boot patch $(basename "$p")"; done
+  us=$w; ub=$T/work/build/uboot-$board; lock=uboot-$board
+fi
 # CONFIG_PYLIBFDT=: U-Boot builds its own dtc (the toolchain's 1.8.1 is too strict for v2026.10's binman templates)
 # but not its Python libfdt, which needs swig and setuptools; binman uses the toolchain's installed libfdt module.
 args=(CONFIG_PYLIBFDT= BL31="$bl31")
@@ -51,22 +62,22 @@ args=(CONFIG_PYLIBFDT= BL31="$bl31")
   flock 9
   echo "$board: U-Boot $UBOOT_DEFCONFIG"
   if [ ! -f "$ub/.config" ]; then
-    make -s -C work/src/uboot O="$ub" "${UBOOT_DEFCONFIG}_defconfig"
+    make -s -C "$us" O="$ub" "${UBOOT_DEFCONFIG}_defconfig"
     # Host tools without OpenSSL: v2026.10's signing code needs the ENGINE API, gone from OpenSSL 4. We don't sign
     # images (kwbimage, Marvell only, forces it back on). The EFI capsule tool needs gnutls, which the toolchain lacks; we don't make capsules.
     sed -i -e 's/^CONFIG_TOOLS_LIBCRYPTO=y/# CONFIG_TOOLS_LIBCRYPTO is not set/' \
            -e 's/^CONFIG_TOOLS_KWBIMAGE=y/# CONFIG_TOOLS_KWBIMAGE is not set/' \
            -e 's/^CONFIG_TOOLS_MKEFICAPSULE=y/# CONFIG_TOOLS_MKEFICAPSULE is not set/' "$ub/.config"
-    make -s -C work/src/uboot O="$ub" olddefconfig
+    make -s -C "$us" O="$ub" olddefconfig
   fi
-  make -s -C work/src/uboot O="$ub" "${args[@]}" -j"$J"
-) 9>"$T/work/build/.uboot-$UBOOT_DEFCONFIG.lock"
+  make -s -C "$us" O="$ub" "${args[@]}" -j"$J"
+) 9>"$T/work/build/.$lock.lock"
 
 cp "$ub/$UBOOT_IMAGE" "$O/"
 (cd "$O" && sha256sum "$UBOOT_IMAGE" > "$UBOOT_IMAGE.sha256")
 cat > "$O/install.txt" <<EOT
 $BOARD_NAME boot firmware
-  U-Boot   $(cat work/src/uboot/.git/teknix-ref) ($UBOOT_DEFCONFIG)
+  U-Boot   $(cat work/src/uboot/.git/teknix-ref) ($UBOOT_DEFCONFIG)$([ -n "$PATCHES" ] && printf '\n  patches  %s' $(cd "$T/boards/$board/uboot-patches" && ls *.patch))
   BL31     $BL31
   TPL      ${TPL:-none}
 Write to the SD card (NOT the partition) at ${UBOOT_OFFSET_KB} KiB, before the first partition:

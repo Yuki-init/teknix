@@ -31,11 +31,23 @@ install_files() {
 
 configure() {
   mkdir -p "$R/mnt/rp4boot"
-  cat > "$R/etc/fstab" <<'F'
+  if [ "${ROOT_FS:-ext4}" = btrfs ]; then
+    # the initramfs (m7) mounts all three, and the system's subvolume (/run/teknix-system says which); these lines
+    # only tell systemd: / stays read-only, and /var grows the filesystem into the rest of the card at first boot
+    cat > "$R/etc/fstab" <<'F'
+# <device>              <dir>          <type> <options>                                              <dump> <fsck>
+LABEL=rp4root           /              btrfs  ro,noatime,compress=zstd:1                             0 0
+LABEL=rp4root           /var           btrfs  noatime,compress=zstd:1,subvol=@var,x-systemd.growfs   0 0
+LABEL=rp4root           /home          btrfs  noatime,compress=zstd:1,subvol=@home                   0 0
+LABEL=RP4BOOT           /mnt/rp4boot   vfat   rw,noatime,nofail,x-systemd.device-timeout=5s,umask=0022 0 2
+F
+  else
+    cat > "$R/etc/fstab" <<'F'
 # <device>              <dir>          <type> <options>                         <dump> <fsck>
 LABEL=rp4root           /              ext4   rw,noatime,x-systemd.growfs       0 1
 LABEL=RP4BOOT           /mnt/rp4boot   vfat   rw,noatime,nofail,x-systemd.device-timeout=5s,umask=0022 0 2
 F
+  fi
   cat > "$R/etc/modprobe.d/rp4pro-no-ufs.conf" <<'F'
 # Internal UFS holds Android. Keep it untouched from Linux.
 blacklist ufs_mediatek
@@ -45,22 +57,7 @@ blacklist ufshcd_core
 install ufs_mediatek /bin/false
 install ufshcd_core /bin/false
 F
-  # USB gadget network to the laptop: the device is 10.55.0.1 and hands out an address
-  cat > "$R/etc/systemd/network/20-usb0.network" <<'F'
-[Match]
-Name=usb0
-
-[Network]
-Address=10.55.0.1/24
-DHCPServer=yes
-ConfigureWithoutCarrier=yes
-
-[DHCPServer]
-PoolOffset=10
-PoolSize=10
-EmitRouter=no
-EmitDNS=no
-F
+  # usb0 (10.55.0.1): base/overlay/etc/systemd/network/20-usb0.network; the link itself comes from the initramfs
   install -m755 "$W"/rp4pro-tools/* "$R/usr/local/bin/"
   install -m755 "$L"/tools/rp4-{ab,bench,iolog} "$R/usr/local/bin/"; install -m755 "$L/tools/gs-bench.sh" "$R/usr/local/bin/gs-bench"
   # rp4-padmouse: gamepad as mouse on the desktop

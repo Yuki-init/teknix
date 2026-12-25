@@ -1,0 +1,123 @@
+#!/usr/bin/python3 -I
+"""teknix-joypad: merge a handheld's separate input devices (buttons, analog sticks) into one virtual gamepad.
+
+On some boards the kernel exposes the face buttons and the sticks as two devices (RGB30: gpio-keys-control and
+adc-joystick), so games and ES-DE see two half-controllers. This takes exclusive hold (EVIOCGRAB) of each source,
+creates one uinput device with the union of their keys and axes (axis ranges copied as they are), and forwards
+every event. A board's udev rule hides the sources from users, so the merged pad is the only controller.
+
+Run by teknix-joypad.service as root. Settings: /etc/teknix/joypad.conf, shell-style lines:
+  NAME="Powkiddy RGB30 Gamepad"                   name of the merged device (button maps match on it)
+  SOURCES="gpio-keys-control adc-joystick"        input device names to merge, as in /proc/bus/input/devices
+Only the standard library: ioctl numbers and structs are Linux's (arm64/x86-64 layouts).
+"""
+import fcntl, os, select, shlex, struct, sys, time
+
+CONF = "/etc/teknix/joypad.conf"
+EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+KEY_MAX, ABS_MAX = 0x2ff, 0x3f
+EVENT = struct.Struct("llHHi")                     # struct input_event: timeval, type, code, value
+ABSINFO = struct.Struct("6i")                      # value, minimum, maximum, fuzz, flat, resolution
+
+def _ioc(direction, nr, size, kind=ord("E")):
+    return (direction << 30) | (size << 16) | (kind << 8) | nr
+
+def EVIOCGBIT(ev, length): return _ioc(2, 0x20 + ev, length)
+def EVIOCGABS(code): return _ioc(2, 0x40 + code, ABSINFO.size)
+EVIOCGRAB = _ioc(1, 0x90, 4)
+U = ord("U")
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_SET_ABSBIT = _ioc(1, 100, 4, U), _ioc(1, 101, 4, U), _ioc(1, 103, 4, U)
+UI_DEV_SETUP = _ioc(1, 3, 92, U)                   # struct uinput_setup: input_id, name[80], ff_effects_max
+UI_ABS_SETUP = _ioc(1, 4, 4 + ABSINFO.size, U)     # struct uinput_abs_setup: code (u16 + padding), input_absinfo
+UI_DEV_CREATE, UI_DEV_DESTROY = _ioc(0, 1, 0, U), _ioc(0, 2, 0, U)
+BUS_VIRTUAL = 0x06
+
+def log(msg):
+    print(f"teknix-joypad: {msg}", flush=True)
+
+def settings():
+    conf = {}
+    with open(CONF) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                conf[k.strip()] = " ".join(shlex.split(v))
+    return conf.get("NAME", "TekNix Gamepad"), conf.get("SOURCES", "").split()
+
+def find(names, timeout=30):
+    """Wait for every named input device; return {name: /dev/input/eventN}."""
+    end = time.monotonic() + timeout
+    while True:
+        found = {}
+        for ev in os.listdir("/sys/class/input"):
+            if ev.startswith("event"):
+                try:
+                    with open(f"/sys/class/input/{ev}/device/name") as f:
+                        n = f.read().strip()
+                except OSError:
+                    continue
+                if n in names and n not in found:
+                    found[n] = f"/dev/input/{ev}"
+        if len(found) == len(names) or time.monotonic() > end:
+            return found
+        time.sleep(0.5)
+
+def bits(fd, ev, maximum):
+    buf = bytearray((maximum + 8) // 8)
+    fcntl.ioctl(fd, EVIOCGBIT(ev, len(buf)), buf)
+    return [i for i in range(maximum + 1) if buf[i // 8] >> (i % 8) & 1]
+
+def main():
+    name, sources = settings()
+    if not sources:
+        log(f"no SOURCES in {CONF}; nothing to merge"); return 0
+    devs = find(sources)
+    missing = [s for s in sources if s not in devs]
+    if missing:
+        log(f"input devices not found: {', '.join(missing)}"); return 1
+    fds, keys, axes = [], set(), {}
+    for n in sources:
+        fd = os.open(devs[n], os.O_RDONLY | os.O_NONBLOCK)
+        keys.update(bits(fd, EV_KEY, KEY_MAX))
+        for code in bits(fd, EV_ABS, ABS_MAX):
+            info = bytearray(ABSINFO.size); fcntl.ioctl(fd, EVIOCGABS(code), info); axes[code] = bytes(info)
+        fcntl.ioctl(fd, EVIOCGRAB, 1)
+        fds.append(fd)
+        log(f"merging {n} ({devs[n]})")
+
+    ui = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    fcntl.ioctl(ui, UI_SET_EVBIT, EV_KEY)
+    for k in sorted(keys):
+        fcntl.ioctl(ui, UI_SET_KEYBIT, k)
+    if axes:
+        fcntl.ioctl(ui, UI_SET_EVBIT, EV_ABS)
+        for code, info in sorted(axes.items()):
+            fcntl.ioctl(ui, UI_SET_ABSBIT, code)
+            fcntl.ioctl(ui, UI_ABS_SETUP, struct.pack("HH", code, 0) + info)
+    fcntl.ioctl(ui, UI_DEV_SETUP, struct.pack("HHHH80sI", BUS_VIRTUAL, 0x5458, 0x0001, 1, name.encode()[:79], 0))
+    fcntl.ioctl(ui, UI_DEV_CREATE)
+    log(f'created "{name}": {len(keys)} buttons, {len(axes)} axes')
+
+    poller = select.poll()
+    for fd in fds:
+        poller.register(fd, select.POLLIN)
+    try:
+        while True:
+            for fd, flags in poller.poll():
+                if flags & (select.POLLERR | select.POLLHUP):
+                    log("a source device went away"); return 1
+                while True:
+                    try:
+                        data = os.read(fd, EVENT.size * 64)
+                    except BlockingIOError:
+                        break
+                    for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                        _, _, typ, code, value = EVENT.unpack_from(data, off)
+                        if typ in (EV_SYN, EV_KEY, EV_ABS):
+                            os.write(ui, EVENT.pack(0, 0, typ, code, value))
+    finally:
+        fcntl.ioctl(ui, UI_DEV_DESTROY)
+
+if __name__ == "__main__":
+    sys.exit(main())

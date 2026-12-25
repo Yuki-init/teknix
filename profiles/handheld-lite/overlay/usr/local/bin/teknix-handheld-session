@@ -1,0 +1,8 @@
+#!/bin/sh
+# Handheld mode (lite): sway as a kiosk compositor on the built-in panel, running ES-DE fullscreen, as user alarm.
+# Started by teknix-handheld.service on tty1. Log: /tmp/teknix-handheld.log. Sway config: /etc/teknix/sway-handheld.conf
+# A board can set environment in /etc/teknix/session.d/*.sh.
+for f in /etc/teknix/session.d/*.sh; do [ -r "$f" ] && . "$f"; done
+export LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=sway SDL_VIDEODRIVER=wayland
+cd "$HOME"
+exec sway --unsupported-gpu -c /etc/teknix/sway-handheld.conf

@@ -1,0 +1,2 @@
+# RTL8821CS Wi-Fi/BT (rtw88)
+linux-firmware-realtek

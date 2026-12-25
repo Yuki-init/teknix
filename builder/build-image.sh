@@ -19,6 +19,9 @@
 #
 # Left out on purpose: ROMs, BIOS, saves, Wi-Fi networks, Bluetooth pairings, ssh host keys (made at first boot).
 # Output: out/<board>/teknix-<board>-root.ext4 (+ .sha256, + .packages: the exact versions this build got).
+#   BOOT_METHOD=uboot-extlinux boards also get out/<board>/teknix-<board>.img, the whole SD card: GPT, U-Boot (make
+#   <board>) at UBOOT_OFFSET_KB, the root partition from 16 MiB with the kernel family's Image, DTB and extlinux.conf
+#   in /boot (make <family>-kernel first). The root partition grows to fill the card at first boot (systemd-repart).
 #   KEEP_TREE=1 keeps the tree in work/rootfs-<board>.
 #   TEKNIX_AUTHORIZED_KEYS  file of ssh public keys for root and alarm. sshd is key-only: without it, no ssh login.
 set -euo pipefail
@@ -31,6 +34,7 @@ W=$T/work; R=$W/rootfs-$BOARD; OUT=$T/out/$BOARD; PKG=${TEKNIX_PACKAGES:-$(cd "$
 TARBALL=${TARBALL:-$W/dl/ArchLinuxARM-aarch64-latest.tar.gz}
 TARBALL_SHA256=${TARBALL_SHA256:-42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319}
 ROOT_LABEL=${ROOT_LABEL:-teknix}; IMAGE_SIZE=${IMAGE_SIZE:-32G}; TIMEZONE=${TIMEZONE:-Europe/London}
+KOUT=${KOUT:-$T/out/kernel-$KERNEL_FAMILY}   # boards with their own kernel build (rp4pro) set it in board.conf
 LAYERS=("$T/base"); for p in $PROFILES; do LAYERS+=("$T/profiles/$p"); done; LAYERS+=("$BD")
 
 # hooks: each layer's image.sh defines <name>; renamed per layer so they don't overwrite each other
@@ -52,6 +56,12 @@ list() { sed 's/#.*//' "$1" | awk 'NF{print $1}'; }
 if [ "${2:-}" != --inner ]; then
   [ "$(uname -m)" = aarch64 ] || { echo "needs an aarch64 host"; exit 1; }
   [ -f "$TARBALL" ] || { echo "no Arch Linux ARM tarball at $TARBALL (set TARBALL)"; exit 1; }
+  if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+    [ -f "$KOUT/Image" ] || { echo "no kernel in ${KOUT#"$T"/}: make $KERNEL_FAMILY-kernel"; exit 1; }
+    [ -f "$OUT/$UBOOT_IMAGE" ] || { echo "no U-Boot in ${OUT#"$T"/}: make $BOARD"; exit 1; }
+    # the root partition's id, for root= and fstab; new for every build
+    export ROOT_PARTUUID=$(cat /proc/sys/kernel/random/uuid)
+  fi
   run_hooks host_prepare
   exec unshare --map-auto --map-root-user --mount --pid --uts --ipc --fork --kill-child "$0" "$BOARD" --inner
 fi
@@ -102,6 +112,37 @@ pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"
 [ ${#LOCAL[@]} = 0 ] || pac -U --needed "${LOCAL[@]}"
 # the board, for the About box, teknix-update and the hooks below
 install -Dm644 "$BD/board.conf" "$R/etc/teknix/board.conf"
+# U-Boot boards: kernel, device tree and modules from out/kernel-<family>; extlinux.conf for U-Boot's boot scan
+if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+  KVER=$(ls "$KOUT/modules/lib/modules")
+  rm -rf "$R"/usr/lib/modules/*; cp -a "$KOUT/modules/lib/modules/$KVER" "$R/usr/lib/modules/"; chown -R 0:0 "$R/usr/lib/modules"
+  in_root depmod "$KVER"
+  install -Dm644 "$KOUT/Image" "$R/boot/Image"
+  install -Dm644 "$KOUT/dtbs/$DTB" "$R/boot/dtbs/$DTB"
+  echo "$KVER $(cat "$KOUT/SOURCE")" > "$R/boot/kernel.version"
+  mkdir -p "$R/boot/extlinux"
+  cat > "$R/boot/extlinux/extlinux.conf" <<EOF
+# TekNix on the $BOARD_NAME, kernel $KVER (builder/build-image.sh)
+default teknix
+timeout 1
+label teknix
+  menu label TekNix
+  kernel /boot/Image
+  fdt /boot/dtbs/$DTB
+  append root=PARTUUID=$ROOT_PARTUUID rw rootwait ${KERNEL_CMDLINE:-}
+EOF
+  cat > "$R/etc/fstab" <<EOF
+# <device>                                    <dir> <type> <options>                   <dump> <fsck>
+PARTUUID=$ROOT_PARTUUID  /     ext4   rw,noatime,x-systemd.growfs 0      1
+EOF
+  # grow the root partition into the rest of the card at first boot (then x-systemd.growfs grows the filesystem)
+  mkdir -p "$R/etc/repart.d"; printf '[Partition]\nType=root\n' > "$R/etc/repart.d/50-root.conf"
+  # --discard=no: by default repart also discards the free space around partitions, which on an SD card zeroes the gap
+  # between the GPT and the root partition, where U-Boot lives: the card boots once and then never again
+  mkdir -p "$R/etc/systemd/system/systemd-repart.service.d"
+  printf '[Service]\nExecStart=\nExecStart=systemd-repart --dry-run=no --discard=no\n' \
+    > "$R/etc/systemd/system/systemd-repart.service.d/10-teknix-keep-uboot.conf"
+fi
 run_hooks install_files
 
 # --- system configuration
@@ -110,8 +151,11 @@ sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' "$R/etc/locale.gen"; in_root l
 rm -f "$R"/etc/systemd/network/{en,eth}.network          # NetworkManager runs the network; a board adds its USB gadget
 for l in "${LAYERS[@]}"; do [ -d "$l/overlay" ] && put "$l/overlay" "$R"; done
 # services every board runs; a layer enables its own in its configure hook
-in_root systemctl enable systemd-networkd systemd-resolved systemd-timesyncd sshd seatd iwd NetworkManager avahi-daemon bluetooth \
-  power-profiles-daemon teknix-powerkey 2>&1 | grep -vi created || true
+# one at a time: given a list, systemctl enables none of it when one unit is missing
+for u in systemd-networkd systemd-resolved systemd-timesyncd sshd seatd iwd NetworkManager avahi-daemon bluetooth \
+  power-profiles-daemon teknix-powerkey; do
+  in_root systemctl enable "$u" >/dev/null 2>&1 || echo "not enabled: $u (not installed on this board)"
+done
 in_root systemctl disable greetd wpa_supplicant 2>/dev/null || true
 in_root systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service 2>/dev/null
 run_hooks configure
@@ -144,6 +188,34 @@ rm -f "$R/etc/resolv.conf"; mv "$R/etc/resolv.conf.image" "$R/etc/resolv.conf" 2
 
 # --- image
 umount -l "$R"; rm -rf "$R"/{dev,run,tmp,proc,sys}/* 2>/dev/null || true; chmod 1777 "$R/tmp"
+if [ "${ROOT_FS:-ext4}" = btrfs ]; then
+  # Read-only system (docs/immutable.md): one btrfs filesystem, from its top level
+  #   system/<version>  this tree without /var and /home, a read-only subvolume; system/default names it
+  #   @var, @home       writable subvolumes, seeded with the tree's /var and /home
+  # The board's initramfs mounts them and lays /etc's changes (in @var) over the system's /etc.
+  V=$(date -u +%Y%m%d.%H%M); S=$W/btrfs-$BOARD; rm -rf "$S"; mkdir -p "$S/system"
+  # what the system is, for teknix-layer's add-ons (systemd-sysext matches IMAGE_ID and IMAGE_VERSION)
+  sed -i '/^IMAGE_\(ID\|VERSION\)=/d' "$R/usr/lib/os-release"
+  printf 'IMAGE_ID=teknix-%s\nIMAGE_VERSION=%s\n' "$BOARD" "$V" >> "$R/usr/lib/os-release"
+  # pacman's database describes the system, so it goes with it, not with /var (which every version shares)
+  mkdir -p "$R/usr/lib/teknix"; mv "$R/var/lib/pacman" "$R/usr/lib/teknix/pacman"; rm -rf "$R/usr/lib/teknix/pacman/sync"
+  sed -i 's|^#\?DBPath *=.*|DBPath = /usr/lib/teknix/pacman/|' "$R/etc/pacman.conf"
+  grep -q '^DBPath' "$R/etc/pacman.conf" || sed -i '/^\[options\]/a DBPath = /usr/lib/teknix/pacman/' "$R/etc/pacman.conf"
+  # root's home (ssh keys, as-alarm) must stay writable: /root -> /var/roothome, as on Fedora's atomic systems
+  mv "$R/root" "$R/var/roothome"; ln -s var/roothome "$R/root"
+  mv "$R/var" "$S/@var"; mv "$R/home" "$S/@home"; mkdir -m755 "$R/var" "$R/home"
+  mv "$R" "$S/system/$V"; echo "$V" > "$S/system/default"
+  I=$OUT/teknix-$BOARD-root.btrfs; rm -f "$I" "$I.sha256"; truncate -s "$IMAGE_SIZE" "$I"
+  # metadata stays DUP (two copies, the default): an SD card that flips a bit in it cannot then lose the filesystem.
+  # The journal rewrites its files in place: no copy-on-write for it.
+  mkfs.btrfs -q -f -L "$ROOT_LABEL" --rootdir "$S" --shrink --compress zstd:3 \
+    --subvol "ro:system/$V" --subvol rw:@var --subvol rw:@home --inode-flags nodatacow:@var/log/journal "$I"
+  btrfs check --readonly "$I" >/dev/null 2>&1 && echo "btrfs check ok" || { echo "btrfs check FAILED on $I"; exit 1; }
+  echo "system version $V"; echo "$V" > "$OUT/teknix-$BOARD-root.version"
+  [ "${KEEP_TREE:-0}" = 1 ] && echo "tree kept in ${S#"$T"/}" || rm -rf "$S"
+  (cd "$OUT" && sha256sum "$(basename "$I")" | tee "$(basename "$I").sha256"); ls -la "$I"
+  exit 0
+fi
 I=$OUT/teknix-$BOARD-root.ext4; rm -f "$I"; truncate -s "$IMAGE_SIZE" "$I"
 mkfs.ext4 -q -F -L "$ROOT_LABEL" -d "$R" "$I"
 e2fsck -fy "$I" >/dev/null 2>&1 || [ $? -le 1 ]
@@ -152,3 +224,21 @@ eval "$(dumpe2fs -h "$I" 2>/dev/null | awk -F: '/^Block size/{print "BS="$2+0}/^
 truncate -s $((BS*BC)) "$I"; e2fsck -fn "$I" 2>&1 | tail -1
 [ "${KEEP_TREE:-0}" = 1 ] || rm -rf "$R"
 (cd "$OUT" && sha256sum "$(basename "$I")" | tee "$(basename "$I").sha256"); ls -la "$I"
+
+# --- whole card for U-Boot boards: GPT, U-Boot in front of the first partition, the root partition from 16 MiB
+if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+  D=$OUT/teknix-$BOARD.img; rm -f "$D"
+  rootmb=$(( ($(stat -c %s "$I") + 1048575) / 1048576 ))
+  truncate -s $(( (16 + rootmb + 1) * 1048576 )) "$D"
+  # root-arm64 type (systemd-repart finds it), legacy BIOS bootable attribute (U-Boot's extlinux scan)
+  # A GPT's entry array normally fills sectors 2-33 (to 17 KiB). U-Boot below that (Allwinner: 8 KiB) would overwrite
+  # it, so the array is cut to end before U-Boot: 4 entries per 512-byte sector from sector 2.
+  tl=128; [ $(( UBOOT_OFFSET_KB * 2 )) -lt 34 ] && tl=$(( (UBOOT_OFFSET_KB * 2 - 2) * 4 ))
+  printf 'label: gpt\ntable-length: %s\nfirst-lba: 34\nstart=16MiB, size=%sMiB, type=b921b045-1df0-41c3-af44-4c6f280d3fae, uuid=%s, name=teknix, attrs=LegacyBIOSBootable\n' \
+    "$tl" "$rootmb" "$ROOT_PARTUUID" | sfdisk -q "$D"
+  dd if="$I" of="$D" bs=1M seek=16 conv=notrunc status=none
+  dd if="$OUT/$UBOOT_IMAGE" of="$D" bs=1K seek="$UBOOT_OFFSET_KB" conv=notrunc status=none
+  [ "${KEEP_ROOT_IMAGE:-0}" = 1 ] || rm -f "$I" "$I.sha256"
+  (cd "$OUT" && sha256sum "$(basename "$D")" | tee "$(basename "$D").sha256"); ls -la "$D"
+  echo "write it with: sudo builder/write-card.sh $BOARD /dev/<card>"
+fi

@@ -1,0 +1,21 @@
+# MATE desktop (X11), switched to from ES-DE's Tools: Desktop Mode. builder/feature.sh <board> mate add
+# The mate group without its user guide and wallpapers (mate-backgrounds, 30 MB), plus a terminal, an editor and
+# an on-screen keyboard. Xorg starts rootless on tty1 through logind.
+xorg-server
+xorg-xinit
+xf86-input-libinput
+caja
+marco
+mate-control-center
+mate-desktop
+mate-icon-theme
+mate-menus
+mate-notification-daemon
+mate-panel
+mate-polkit
+mate-session-manager
+mate-settings-daemon
+mate-themes
+mate-terminal
+pluma
+onboard

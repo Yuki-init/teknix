@@ -1,0 +1,6 @@
+ROCKNIX's H700 kernel patches (github.com/ROCKNIX/distribution: projects/ROCKNIX/devices/H700/patches/linux, prefixed
+10-h700-), with their shared ones: packages/linux/patches/mainline (00-mainline-) and default (90-default-), in the
+order ROCKNIX applies them, on stable 7.3.5 (source.conf). Applied with patch -p1, as ROCKNIX does.
+
+Left out: 0140 (rg35xx-2024 to the rocknix-joypad driver), 0150 (its force feedback) and 0144 (rg35xx-h joypad
+amux count): they need ROCKNIX's out-of-tree joypad driver; TekNix keeps mainline's gpio-keys and adc-joystick.

@@ -1,0 +1,19 @@
+# handheld-lite profile: sway (kiosk) + ES-DE + RetroArch, for low-RAM GL ES boards (H700: Mali-G31, 1 GB).
+# Gaming only, on top of base: no desktop, media or developer tools. MATE is an optional feature (features/mate).
+# gamescope (the handheld profile) needs Vulkan and more memory than these have; sway needs only GL ES 2.
+# Cores: the systems this class of device plays well (8/16-bit, GBA, PS1, PC Engine).
+# From the libretro buildbot (image.sh): PS1 (pcsx_rearmed, the repo package clashes with libretro-core-info) and
+# Neo Geo Pocket (mednafen_ngp, not packaged).
+sway
+retroarch
+retroarch-assets-ozone
+libretro-core-info
+libretro-beetle-pce-fast
+libretro-gambatte
+libretro-genesis-plus-gx
+libretro-mgba
+libretro-nestopia
+libretro-picodrive
+libretro-snes9x
+sdl2-compat
+sdl3

@@ -1,0 +1,14 @@
+[Unit]
+Description=TekNix: merge the handheld's buttons and sticks into one gamepad (/usr/local/bin/teknix-joypad)
+# only on boards that need it: they ship /etc/teknix/joypad.conf (and a udev rule hiding the source devices)
+ConditionPathExists=/etc/teknix/joypad.conf
+After=systemd-udev-settle.service systemd-udevd.service
+Before=teknix-handheld.service
+
+[Service]
+ExecStart=/usr/local/bin/teknix-joypad
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

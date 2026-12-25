@@ -1,5 +1,6 @@
 #!/bin/sh
-# Switch between handheld mode (gamescope + ES-DE) and desktop mode (Omarchy's Hyprland).
+# Switch between handheld mode (ES-DE) and desktop mode (teknix-desktop.service: Omarchy's Hyprland on the desktop
+# profile, MATE on lite boards with the mate feature).
 # Usage: teknix-mode desktop | handheld | status
 # Called from ES-DE (~/ROMs/tools/Desktop Mode.sh), the desktop's app launcher (teknix-handheld.desktop) and board
 # dock detection. alarm may start the two units without a password (/etc/polkit-1/rules.d/50-teknix-mode.rules). The

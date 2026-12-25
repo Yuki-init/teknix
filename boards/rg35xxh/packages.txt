@@ -1,0 +1,2 @@
+# Wi-Fi chip not known yet (board.conf FIRMWARE TODO): all of linux-firmware until it is
+linux-firmware

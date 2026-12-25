@@ -1,0 +1,48 @@
+# H700 family (Anbernic RG35XX SP, RG35XX H): on top of base.config (ROCKNIX's H700 config).
+CONFIG_LOCALVERSION="-teknix-h700"
+# CONFIG_LOCALVERSION_AUTO is not set
+
+# --- ROCKNIX build placeholders: TekNix boots without an initramfs, and the hostname comes from /etc/hostname
+CONFIG_INITRAMFS_SOURCE=""
+CONFIG_DEFAULT_HOSTNAME="(none)"
+
+# --- Arch Linux ARM and systemd
+CONFIG_SECURITY_LANDLOCK=y
+CONFIG_LSM="landlock,lockdown,yama,integrity,bpf"
+CONFIG_AUTOFS_FS=y
+CONFIG_FANOTIFY=y
+CONFIG_PSI=y
+CONFIG_USER_NS=y
+CONFIG_INPUT_UINPUT=y
+CONFIG_FUSE_FS=y
+
+# --- iwd (Wi-Fi): it does WPA through the kernel's userspace crypto API and exits without it
+CONFIG_CRYPTO_USER_API_HASH=y
+CONFIG_CRYPTO_USER_API_SKCIPHER=y
+CONFIG_KEY_DH_OPERATIONS=y
+CONFIG_CRYPTO_MD5=y
+CONFIG_CRYPTO_DES=y
+CONFIG_PKCS8_PRIVATE_KEY_PARSER=y
+
+# --- USB network to a computer (teknix-usbnet): configfs NCM gadget on the MUSB OTG port
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_CONFIGFS_NCM=y
+
+# --- firmware: Wi-Fi/BT from linux-firmware at runtime. The panel init files are built into the kernel: the panel
+# driver (built in) asks for its file when it probes, before the root filesystem is mounted, and with no initramfs
+# (where ROCKNIX keeps them) it would find nothing and leave the screen black.
+CONFIG_EXTRA_FIRMWARE="panels/anbernic,rg35xx-plus-panel.panel panels/anbernic,rg35xx-sp-v2-panel.panel"
+CONFIG_EXTRA_FIRMWARE_DIR="/teknix/kernels/h700/firmware"
+
+# --- Wi-Fi as modules: built in (as ROCKNIX has them) rtw88 asks for its firmware before the root filesystem is mounted
+CONFIG_CFG80211=m
+CONFIG_MAC80211=m
+CONFIG_RTW88=m
+CONFIG_RTW88_CORE=m
+CONFIG_RTW88_SDIO=m
+CONFIG_RTW88_8821C=m
+CONFIG_RTW88_8821CS=m
+
+# --- CPU clock follows load (ROCKNIX's config pins it at the top speed with performance, which runs the SP hot)
+# CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE is not set
+CONFIG_CPU_FREQ_DEFAULT_GOV_SCHEDUTIL=y

@@ -1,6 +1,7 @@
 # TekNix build
 #   make <board>     boot firmware for one board, in out/<board>/
 #   make <board>-image  the board's root filesystem image (builder/build-image.sh; boards with an image.sh)
+#   make <family>-kernel  a kernel family from kernels/<family> (builder/build-kernel.sh)
 #   make <family>    every board of a chip family (h700, rk356x, mt6893)
 #   make all         every board
 #   make fetch       clone the pinned sources (builder/sources.conf) into work/src
@@ -15,9 +16,10 @@ FAMILIES      := h700 rk356x mt6893
 BOARDS        := $(foreach f,$(FAMILIES),$(FAMILY_$(f)))
 
 BOX := builder/box.sh
+KERNELS := $(patsubst kernels/%/config.fragment,%-kernel,$(wildcard kernels/*/config.fragment))
 IMAGES := $(patsubst boards/%/image.sh,%-image,$(wildcard boards/*/image.sh))
 
-.PHONY: all list fetch clean distclean $(FAMILIES) $(BOARDS) $(IMAGES)
+.PHONY: all list fetch clean distclean $(FAMILIES) $(BOARDS) $(IMAGES) $(KERNELS)
 .DEFAULT_GOAL := list
 
 all: $(BOARDS)
@@ -28,6 +30,9 @@ $(BOARDS): work/.fetched
 	$(BOX) bash builder/build-boot.sh $@
 
 # Needs user namespaces and the network; runs on the host, not in box.sh (it uses chroot and mkfs.ext4).
+$(KERNELS): work/.fetched
+	$(BOX) bash builder/build-kernel.sh $(@:-kernel=)
+
 $(IMAGES):
 	builder/build-image.sh $(@:-image=)
 
@@ -43,6 +48,7 @@ fetch:
 list:
 	@echo "Families and boards:"
 	@$(foreach f,$(FAMILIES),echo "  $(f): $(FAMILY_$(f))";)
+	@echo "Kernels: $(KERNELS)"
 	@echo "Images: $(IMAGES)"
 	@echo "Targets: make <board> | make <family> | make <board>-image | make all | make fetch | make clean | make distclean"
 

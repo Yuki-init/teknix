@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- TekNix handheld-lite: ES-DE settings for a small screen and 1 GB of RAM (no theme videos, less video memory).
+     Settings not listed keep ES-DE's defaults. -->
+<bool name="InputSwapButtons" value="true" />
+<bool name="SystemStatusBattery" value="true" />
+<bool name="SystemStatusBatteryPercentage" value="true" />
+<bool name="SystemStatusWifi" value="true" />
+<bool name="ViewsVideoAudio" value="false" />
+<int name="MaxVRAM" value="128" />
+<string name="MiximageResolution" value="640x480" />
+<string name="ScreensaverType" value="dim" />
+<string name="Theme" value="modern-es-de" />
+<string name="ThemeVariant" value="withoutVideos" />
