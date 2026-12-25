@@ -28,3 +28,21 @@ get_controls() {
   DEVICE=$(head -c 32 "$SDL_GAMECONTROLLERCONFIG_FILE")
   sdl_controllerconfig="$(< "$SDL_GAMECONTROLLERCONFIG_FILE")"
 }
+
+# Mono ports (the mono-6.12 runtime, e.g. YKnytt): libmonosgen carries its own copy of LLVM's symbols. When Mesa
+# then loads the system libLLVM for the GPU driver, libLLVM's start-up code binds to Mono's copies and crashes
+# (SIGSEGV in llvm::RegisterPassParser). Loading the system libLLVM first lets it keep its own. Only for ports
+# that put libmonosgen on LD_LIBRARY_PATH; pm_platform_helper runs just before the game starts.
+eval "teknix_pm_platform_helper_orig$(declare -f pm_platform_helper | sed 1s/^pm_platform_helper//)"
+pm_platform_helper() {
+  teknix_pm_platform_helper_orig "$@"
+  local d llvm
+  llvm=$(ls /usr/lib/libLLVM.so.[0-9]* 2>/dev/null | head -1)
+  IFS=: read -ra _tk_dirs <<< "$LD_LIBRARY_PATH"
+  for d in "${_tk_dirs[@]}"; do
+    if [ -n "$llvm" ] && [ -e "$d/libmonosgen-2.0.so.1" ]; then
+      export LD_PRELOAD="$llvm${LD_PRELOAD:+:$LD_PRELOAD}"
+      break
+    fi
+  done
+}
