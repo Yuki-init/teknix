@@ -41,7 +41,7 @@ put_tree() {
 }
 ssh_dev 'grep -q "^BOARD='"$BOARD"'$" /etc/teknix/board.conf' || { echo "$DEV is not a TekNix $BOARD"; exit 1; }
 # a read-only system (docs/immutable.md) takes packages as add-ons, from teknix-layer (step 2), not with pacman
-ssh_dev 'test ! -f /run/teknix-system' || { echo "$DEV runs a read-only system: features become add-ons (docs/immutable.md, step 2)"; exit 1; }
+ssh_dev 'test -w /' || { echo "$DEV runs a read-only system: features become add-ons (docs/immutable.md, step 2)"; exit 1; }
 
 case $ACTION in
 add)

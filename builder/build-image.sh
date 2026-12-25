@@ -189,16 +189,17 @@ rm -f "$R/etc/resolv.conf"; mv "$R/etc/resolv.conf.image" "$R/etc/resolv.conf" 2
 # --- image
 umount -l "$R"; rm -rf "$R"/{dev,run,tmp,proc,sys}/* 2>/dev/null || true; chmod 1777 "$R/tmp"
 if [ "${ROOT_FS:-ext4}" = btrfs ]; then
-  # Read-only system (docs/immutable.md): one btrfs filesystem, from its top level
-  #   system/<version>  this tree without /var and /home, a read-only subvolume; system/default names it
+  # System subvolumes (docs/immutable.md): one btrfs filesystem, from its top level
+  #   system/<version>  this tree without /var and /home, a writable subvolume; system/default names it
   #   @var, @home       writable subvolumes, seeded with the tree's /var and /home
-  # The board's initramfs mounts them and lays /etc's changes (in @var) over the system's /etc.
+  # The board's initramfs (m9 and later) mounts the system read-write because of usr/lib/teknix/writable-system;
+  # without that file (images up to 20261225) it mounts it read-only and lays /etc's changes (in @var) over it.
   V=$(date -u +%Y%m%d.%H%M); S=$W/btrfs-$BOARD; rm -rf "$S"; mkdir -p "$S/system"
   # what the system is, for teknix-layer's add-ons (systemd-sysext matches IMAGE_ID and IMAGE_VERSION)
   sed -i '/^IMAGE_\(ID\|VERSION\)=/d' "$R/usr/lib/os-release"
   printf 'IMAGE_ID=teknix-%s\nIMAGE_VERSION=%s\n' "$BOARD" "$V" >> "$R/usr/lib/os-release"
   # pacman's database describes the system, so it goes with it, not with /var (which every version shares)
-  mkdir -p "$R/usr/lib/teknix"; mv "$R/var/lib/pacman" "$R/usr/lib/teknix/pacman"; rm -rf "$R/usr/lib/teknix/pacman/sync"
+  mkdir -p "$R/usr/lib/teknix"; mv "$R/var/lib/pacman" "$R/usr/lib/teknix/pacman"; touch "$R/usr/lib/teknix/writable-system"; rm -rf "$R/usr/lib/teknix/pacman/sync"
   sed -i 's|^#\?DBPath *=.*|DBPath = /usr/lib/teknix/pacman/|' "$R/etc/pacman.conf"
   grep -q '^DBPath' "$R/etc/pacman.conf" || sed -i '/^\[options\]/a DBPath = /usr/lib/teknix/pacman/' "$R/etc/pacman.conf"
   # root's home (ssh keys, as-alarm) must stay writable: /root -> /var/roothome, as on Fedora's atomic systems
@@ -209,7 +210,7 @@ if [ "${ROOT_FS:-ext4}" = btrfs ]; then
   # metadata stays DUP (two copies, the default): an SD card that flips a bit in it cannot then lose the filesystem.
   # The journal rewrites its files in place: no copy-on-write for it.
   mkfs.btrfs -q -f -L "$ROOT_LABEL" --rootdir "$S" --shrink --compress zstd:3 \
-    --subvol "ro:system/$V" --subvol rw:@var --subvol rw:@home --inode-flags nodatacow:@var/log/journal "$I"
+    --subvol "rw:system/$V" --subvol rw:@var --subvol rw:@home --inode-flags nodatacow:@var/log/journal "$I"
   btrfs check --readonly "$I" >/dev/null 2>&1 && echo "btrfs check ok" || { echo "btrfs check FAILED on $I"; exit 1; }
   echo "system version $V"; echo "$V" > "$OUT/teknix-$BOARD-root.version"
   [ "${KEEP_TREE:-0}" = 1 ] && echo "tree kept in ${S#"$T"/}" || rm -rf "$S"

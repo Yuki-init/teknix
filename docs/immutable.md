@@ -1,4 +1,14 @@
-# Read-only system with add-ons
+# System subvolumes (was: read-only system with add-ons)
+
+**Changed 2026-12-25:** a read-only root went too far. The system subvolume is now **writable** (kernel m9's initramfs
+mounts it read-write when it has `usr/lib/teknix/writable-system`, which `build-image.sh` adds), there is no `/etc`
+overlay on such systems, and pacman works on the device again. Kept: one btrfs filesystem, `system/<version>` +
+`system/default`, `@var` and `@home`, zstd compression, pacman's database in `/usr/lib/teknix/pacman`, and the way to
+snapshot a version before an update. The goal is now **fewer writes** to SD cards and UFS rather than immutability:
+`noatime`, zstd, `commit=60` (initramfs), the journal capped at 64 MB and synced every 5 min
+(`base/overlay/etc/systemd/journald.conf.d/20-teknix.conf`), `/tmp` in RAM (Arch default). The text below is the
+original read-only design; the add-on and update steps still apply, but with a writable system add-ons are optional.
+An image up to 20261225 (read-only, no marker file) still boots read-only with the overlay on m9.
 
 TekNix runs on soldered UFS and SD cards. A read-only system means nothing writes to the system in normal use, an update
 can be rolled back, and a broken update cannot leave a half-changed system. Packages beyond the image come as add-ons

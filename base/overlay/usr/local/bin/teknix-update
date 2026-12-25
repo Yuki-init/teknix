@@ -10,8 +10,8 @@ set -uo pipefail
 # board.conf also holds build settings; read only the device name, without set -u
 BOARD_NAME=$(set +u; . /etc/teknix/board.conf >/dev/null 2>&1; echo "${BOARD_NAME:-}")
 echo "== TekNix update on ${BOARD_NAME:-this device}, $(date '+%F %H:%M')"
-if [ -f /run/teknix-system ]; then
-  echo "This TekNix runs a read-only system ($(cat /run/teknix-system)): pacman cannot change it here."
+if [ ! -w / ]; then
+  echo "This TekNix runs a read-only system ($(cat /run/teknix-system 2>/dev/null)): pacman cannot change it here."
   echo "System updates for it are still to come (docs/immutable.md, step 3). Nothing was changed."
   exit 1
 fi
