@@ -1,0 +1,4 @@
+# TekNix handheld: alarm runs anything as root without a password, as on the handheld firmwares (a console:
+# nobody types a password in handheld mode, and PortMaster's ports use sudo for mounts, uinput and tty).
+# Mode 0440 (set by the image build). Remove this file for a password again.
+alarm ALL=(ALL:ALL) NOPASSWD: ALL

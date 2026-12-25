@@ -2,8 +2,10 @@
 # TekNix: sourced by every port after control.txt (mod_${CFW_NAME}.txt), and by PortMaster itself.
 # Maintained by TekNix (/usr/share/teknix/portmaster, linked in by teknix-portmaster): edits here are lost.
 #
-# Ports run as user alarm, under the handheld session's gamescope, without sudo (RetroDECK runs PortMaster
-# the same way): ESUDO is empty, bind mounts become symlinks (PM_CAN_MOUNT=N), and the runtimes' squashfs
+# PortMaster and its ports run as user alarm, under the handheld session's gamescope, without $ESUDO (as
+# RetroDECK): alarm may sudo (/etc/sudoers.d/10-teknix-alarm), but sudo drops DISPLAY/WAYLAND_DISPLAY, so a
+# GUI or port started through it could not open a window in gamescope, and what it installs in ~/ROMs would
+# be root's. So: ESUDO is empty, bind mounts become symlinks (PM_CAN_MOUNT=N), and the runtimes' squashfs
 # images are mounted with squashfuse by the mount/umount in /usr/share/teknix/portmaster/bin.
 export ESUDO=""
 export ESUDOKILL="-1"

@@ -1,0 +1,7 @@
+// TekNix handheld: alarm may do anything polkit guards without a password (pkexec, settings apps, units), as
+// alarm may sudo (/etc/sudoers.d/10-teknix-alarm). Remove both for passwords again.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "alarm") {
+        return polkit.Result.YES;
+    }
+});
