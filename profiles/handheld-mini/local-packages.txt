@@ -1,6 +1,9 @@
-# Our builds (recipes and builds in the teknix-packages repo): SimpleMenu and the frontend wrappers.
+# Our builds (recipes and builds in the teknix-packages repo): SimpleMenu, the frontend wrappers, PortMaster's glue.
 # name                     recipe (teknix-packages/...)
 simplemenu                 simplemenu
 teknix-frontend-common     teknix-frontends
 teknix-frontend-simplemenu teknix-frontends
 teknix-frontend-retroarch  teknix-frontends
+yukilaunch                 yukilaunch
+teknix-frontend-yukilaunch teknix-frontends
+teknix-portmaster          teknix-portmaster
