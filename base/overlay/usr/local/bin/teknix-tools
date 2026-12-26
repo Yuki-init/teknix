@@ -249,7 +249,14 @@ class Menu(Page):
         self.say("")
         for key, cls in PAGES.items():
             self.button(cls.title, self.app.open, key)
+        # desktop mode from here too: with RetroArch as the frontend there is no ~/ROMs/tools entry to start it
+        if HANDHELD and shutil.which("teknix-mode") and conf_get().get("TEKNIX_HANDHELD_ONLY") != "1":
+            self.button("Desktop mode", self.desktop)
         self.button("Close", self.app.quit)
+
+    def desktop(self):
+        self.say("Starting desktop mode…")
+        run(["teknix-mode", "desktop"])
         self.focus_first()
 
 
@@ -712,7 +719,8 @@ class DesktopSwitch(Job):
 SESSION_CONF = os.path.expanduser("~/.config/teknix/session.conf")
 HIDDEN_TOOLS = os.path.expanduser("~/.local/share/teknix/hidden-tools")
 FRONTENDS = [("es-de", "ES-DE", "es-de"), ("teknix-pegasus", "Pegasus", "pegasus-fe"),
-             ("teknix-simplemenu", "SimpleMenu", "/usr/lib/simplemenu/simplemenu")]   # value, name, binary
+             ("teknix-simplemenu", "SimpleMenu", "/usr/lib/simplemenu/simplemenu"),
+             ("teknix-retroarch", "RetroArch", "retroarch")]   # value, name, binary
 
 
 def conf_get():
