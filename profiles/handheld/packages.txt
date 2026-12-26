@@ -41,3 +41,5 @@ sdl2_gfx
 zip
 unzip
 jq
+# Ship of Harkinian links it (the other HarbourMasters ports bundle or skip it)
+sdl2_net
