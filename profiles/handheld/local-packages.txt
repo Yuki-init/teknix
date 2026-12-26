@@ -7,4 +7,5 @@ gamescope           gamescope-rp4
 mangohud            mangohud-rp4
 pegasus-frontend    pegasus-frontend
 pegasus-themes      pegasus-themes
+simplemenu          simplemenu
 skyscraper          skyscraper

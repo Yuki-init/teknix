@@ -711,7 +711,8 @@ class DesktopSwitch(Job):
 
 SESSION_CONF = os.path.expanduser("~/.config/teknix/session.conf")
 HIDDEN_TOOLS = os.path.expanduser("~/.local/share/teknix/hidden-tools")
-FRONTENDS = [("es-de", "ES-DE", "es-de"), ("teknix-pegasus", "Pegasus", "pegasus-fe")]   # value, name, binary
+FRONTENDS = [("es-de", "ES-DE", "es-de"), ("teknix-pegasus", "Pegasus", "pegasus-fe"),
+             ("teknix-simplemenu", "SimpleMenu", "/usr/lib/simplemenu/simplemenu")]   # value, name, binary
 
 
 def conf_get():
