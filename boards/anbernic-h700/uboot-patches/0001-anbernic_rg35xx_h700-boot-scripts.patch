@@ -1,0 +1,10 @@
+TekNix: run boot.scr (bootstd's script boot method). TekNix's one H700 image boots through a script on its FAT boot
+partition, which picks the device tree from model.txt; the extlinux method alone cannot read a setting from a file.
+--- a/configs/anbernic_rg35xx_h700_defconfig
++++ b/configs/anbernic_rg35xx_h700_defconfig
+@@ -26,4 +26,5 @@
+ CONFIG_REGULATOR_AXP=y
+ CONFIG_AXP717_POWER=y
+ CONFIG_AXP_DCDC2_VOLT=940
+ CONFIG_AXP_DCDC3_VOLT=1100
++CONFIG_BOOTMETH_SCRIPT=y

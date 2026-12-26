@@ -1,0 +1,498 @@
+TekNix: the H700 Anbernics ROCKNIX supports beyond mainline's four (RG28XX, RG34XX, RG34XX SP, RG35XX Pro, RG40XX H/V,
+RG CubeXX, RG-SP, and the later panel revisions of the 35XX 2024/H/Plus, 34XX SP and 40XX H/V), for TekNix's one H700
+image (boards/h700: the model is picked in model.txt).
+
+The device trees are ROCKNIX's (github.com/ROCKNIX/distribution 74962532e9c9, projects/ROCKNIX/devices/H700/linux/dts),
+with one change: ROCKNIX runs the sticks of the RG40XX H/V, CubeXX, 34XX SP and 35XX Pro through its out-of-tree
+rocknix-singleadc-joypad (&joypad, amux-count = <4>). TekNix keeps mainline's gpio-keys and adc-joystick, so those
+models include sun50i-h700-anbernic-sticks.dtsi instead: the RG35XX H's stick setup from mainline, with the right
+stick flipped where ROCKNIX sets invert-absrx/ry. Their rumble motor (pwms = <&pwm 3 ...>) is not driven.
+The panels' init files are kernels/h700/firmware/panels (CONFIG_EXTRA_FIRMWARE).
+
+--- a/arch/arm64/boot/dts/allwinner/Makefile
++++ b/arch/arm64/boot/dts/allwinner/Makefile
+@@ -64,6 +64,20 @@
+ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-plus.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-sp.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-sp-v2-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg-sp.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg28xx.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg34xx.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg34xx-sp.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-2024-rev6-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-h-rev6-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-plus-rev6-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg35xx-pro.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg40xx-h.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg40xx-h-v2-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg40xx-v.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rg40xx-v-v2-panel.dtb
++dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h700-anbernic-rgcubexx.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun55i-a527-cubie-a5e.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun55i-h728-x96qpro+.dtb
+ dtb-$(CONFIG_ARCH_SUNXI) += sun55i-t527-avaota-a1.dtb
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg-sp.dts
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-sp.dts"
++
++/ {
++	model = "Anbernic RG-SP";
++	compatible = "anbernic,rg-sp", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg-sp";
++};
++
++&panel {
++	compatible = "anbernic,rg34xx-sp-v2-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg28xx.dts
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++
++/ {
++	model = "Anbernic RG28XX";
++	compatible = "anbernic,rg28xx", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg28xx";
++};
++
++&panel {
++	compatible = "anbernic,rg28xx-panel", "panel-mipi-dpi-spi";
++	rotation = <270>;
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg34xx-sp-v2-panel.dts
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-sp.dts"
++#include "sun50i-h700-anbernic-sticks.dtsi"
++
++/ {
++	model = "Anbernic RG34XX-SP";
++	compatible = "anbernic,rg34xx-sp", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg34xx-sp-v2-panel";
++};
++
++&panel {
++	compatible = "anbernic,rg34xx-sp-v2-panel", "panel-mipi-dpi-spi";
++};
++
++/* TekNix: the sticks with mainline's adc-joystick (ROCKNIX: &joypad, rocknix-singleadc-joypad, amux-count 4, right stick inverted; its rumble motor, pwms = <&pwm 3 ...>, is not driven) */
++&joy_rx {
++	abs-range = <4096 0>;
++};
++
++&joy_ry {
++	abs-range = <0 4096>;
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg34xx-sp.dts
+@@ -0,0 +1,27 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-sp.dts"
++#include "sun50i-h700-anbernic-sticks.dtsi"
++
++/ {
++	model = "Anbernic RG34XX-SP";
++	compatible = "anbernic,rg34xx-sp", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg34xx-sp";
++};
++
++&panel {
++	compatible = "anbernic,rg34xx-sp-panel", "panel-mipi-dpi-spi";
++};
++
++/* TekNix: the sticks with mainline's adc-joystick (ROCKNIX: &joypad, rocknix-singleadc-joypad, amux-count 4, right stick inverted; its rumble motor, pwms = <&pwm 3 ...>, is not driven) */
++&joy_rx {
++	abs-range = <4096 0>;
++};
++
++&joy_ry {
++	abs-range = <0 4096>;
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg34xx.dts
+@@ -0,0 +1,17 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++
++/ {
++	model = "Anbernic RG34XX";
++	compatible = "anbernic,rg34xx", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg34xx";
++};
++
++&panel {
++	compatible = "anbernic,rg34xx-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-2024-rev6-panel.dts
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-2024.dts"
++
++/ {
++	rocknix-dt-id = "sun50i-h700-anbernic-rg35xx-2024-rev6-panel";
++};
++
++&panel {
++	compatible = "anbernic,rg35xx-plus-rev6-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-h-rev6-panel.dts
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-h.dts"
++
++/ {
++	rocknix-dt-id = "sun50i-h700-anbernic-rg35xx-h-rev6-panel";
++};
++
++&panel {
++	compatible = "anbernic,rg35xx-plus-rev6-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-plus-rev6-panel.dts
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++
++/ {
++	rocknix-dt-id = "sun50i-h700-anbernic-rg35xx-plus-rev6-panel";
++};
++
++&panel {
++	compatible = "anbernic,rg35xx-plus-rev6-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg35xx-pro.dts
+@@ -0,0 +1,16 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++#include "sun50i-h700-anbernic-sticks.dtsi"
++
++/ {
++	model = "Anbernic RG35XX Pro";
++	compatible = "anbernic,rg35xx-pro", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg35xx-pro";
++};
++
++/* TekNix: the sticks with mainline's adc-joystick (ROCKNIX: &joypad, rocknix-singleadc-joypad, amux-count 4; its rumble motor, pwms = <&pwm 3 ...>, is not driven) */
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h-v2-panel.dts
+@@ -0,0 +1,14 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg40xx-h.dts"
++
++/ {
++	rocknix-dt-id = "sun50i-h700-anbernic-rg40xx-h-v2-panel";
++};
++
++&panel {
++	compatible = "anbernic,rg40xx-v2-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-h.dts
+@@ -0,0 +1,40 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++#include "sun50i-h700-anbernic-sticks.dtsi"
++
++/ {
++	model = "Anbernic RG40XX H";
++	compatible = "anbernic,rg40xx-h", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg40xx-h";
++};
++
++/* TekNix: the sticks with mainline's adc-joystick (ROCKNIX: &joypad, rocknix-singleadc-joypad, amux-count 4, right stick inverted; its rumble motor, pwms = <&pwm 3 ...>, is not driven) */
++&joy_rx {
++	abs-range = <4096 0>;
++};
++
++&joy_ry {
++	abs-range = <0 4096>;
++};
++
++&uart5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart5_ph_pins>;
++	status = "okay";
++};
++
++&leds {
++	led-rgb {
++		function = LED_FUNCTION_KBD_BACKLIGHT;
++		color = <LED_COLOR_ID_RGB>;
++		gpios = <&pio 8 7 GPIO_ACTIVE_HIGH>; /* PI7 */
++	};
++};
++
++&panel {
++	compatible = "anbernic,rg40xx-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v-v2-panel.dts
+@@ -0,0 +1,14 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg40xx-v.dts"
++
++/ {
++	rocknix-dt-id = "sun50i-h700-anbernic-rg40xx-v-v2-panel";
++};
++
++&panel {
++	compatible = "anbernic,rg40xx-v2-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rg40xx-v.dts
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Philippe Simons <simons.philippe@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++#include "sun50i-h700-anbernic-sticks.dtsi"
++
++/ {
++	model = "Anbernic RG40XX V";
++	compatible = "anbernic,rg40xx-V", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rg40xx-v";
++};
++
++/* TekNix: the sticks with mainline's adc-joystick (ROCKNIX: &joypad, rocknix-singleadc-joypad, amux-count 4; its rumble motor, pwms = <&pwm 3 ...>, is not driven) */
++
++&uart5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart5_ph_pins>;
++	status = "okay";
++};
++
++&leds {
++	led-rgb {
++		function = LED_FUNCTION_KBD_BACKLIGHT;
++		color = <LED_COLOR_ID_RGB>;
++		gpios = <&pio 8 7 GPIO_ACTIVE_HIGH>; /* PI7 */
++	};
++};
++
++&panel {
++	compatible = "anbernic,rg40xx-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-rgcubexx.dts
+@@ -0,0 +1,46 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * Copyright (C) 2024 Ryan Walklin <ryan@testtoast.com>.
++ * Copyright (C) 2024 Chris Morgan <macroalpha82@gmail.com>.
++ */
++
++#include "sun50i-h700-anbernic-rg35xx-plus.dts"
++#include "sun50i-h700-anbernic-sticks.dtsi"
++
++/ {
++	model = "Anbernic RG CubeXX";
++	compatible = "anbernic,rgcubexx", "allwinner,sun50i-h700";
++	rocknix-dt-id = "sun50i-h700-anbernic-rgcubexx";
++};
++
++/* TekNix: the sticks with mainline's adc-joystick (ROCKNIX: &joypad, rocknix-singleadc-joypad, amux-count 4, right stick inverted; its rumble motor, pwms = <&pwm 3 ...>, is not driven) */
++&joy_rx {
++	abs-range = <4096 0>;
++};
++
++&joy_ry {
++	abs-range = <0 4096>;
++};
++
++&uart5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&uart5_ph_pins>;
++	status = "okay";
++};
++
++&leds {
++	led-rgb {
++		function = LED_FUNCTION_KBD_BACKLIGHT;
++		color = <LED_COLOR_ID_RGB>;
++		gpios = <&pio 8 7 GPIO_ACTIVE_HIGH>; /* PI7 */
++	};
++};
++
++&reg_lcd {
++	regulator-min-microvolt = <2800000>;
++	regulator-max-microvolt = <2800000>;
++};
++
++&panel {
++	compatible = "anbernic,rgcubexx-panel", "panel-mipi-dpi-spi";
++};
+--- /dev/null
++++ b/arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-sticks.dtsi
+@@ -0,0 +1,105 @@
++// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++/*
++ * TekNix: the two analog sticks of the H700 Anbernics built on the RG35XX Plus (RG40XX H/V, RG CubeXX, RG34XX SP,
++ * RG35XX Pro), with mainline's adc-joystick, exactly as sun50i-h700-anbernic-rg35xx-h.dts: four axes behind a GPIO
++ * mux on GPADC channel 0, stick clicks on PE8/PE9. ROCKNIX drives the same hardware with its out-of-tree
++ * rocknix-singleadc-joypad (amux-count = <4>); a model whose ROCKNIX tree sets invert-absrx/ry flips the right stick
++ * here (&joy_rx, &joy_ry).
++ */
++
++/ {
++	adc-joystick {
++		compatible = "adc-joystick";
++		io-channels = <&adc_mux 0>,
++			      <&adc_mux 1>,
++			      <&adc_mux 2>,
++			      <&adc_mux 3>;
++		pinctrl-0 = <&joy_mux_pin>;
++		pinctrl-names = "default";
++		poll-interval = <60>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		axis@0 {
++			reg = <0>;
++			abs-flat = <32>;
++			abs-fuzz = <32>;
++			abs-range = <4096 0>;
++			linux,code = <ABS_X>;
++		};
++
++		axis@1 {
++			reg = <1>;
++			abs-flat = <32>;
++			abs-fuzz = <32>;
++			abs-range = <0 4096>;
++			linux,code = <ABS_Y>;
++		};
++
++		joy_rx: axis@2 {
++			reg = <2>;
++			abs-flat = <32>;
++			abs-fuzz = <32>;
++			abs-range = <0 4096>;
++			linux,code = <ABS_RX>;
++		};
++
++		joy_ry: axis@3 {
++			reg = <3>;
++			abs-flat = <32>;
++			abs-fuzz = <32>;
++			abs-range = <4096 0>;
++			linux,code = <ABS_RY>;
++		};
++	};
++
++	adc_mux: adc-mux {
++		compatible = "io-channel-mux";
++		channels = "left_x", "left_y", "right_x", "right_y";
++		#io-channel-cells = <1>;
++		io-channels = <&gpadc 0>;
++		io-channel-names = "parent";
++		mux-controls = <&gpio_mux>;
++		settle-time-us = <100>;
++	};
++
++	gpio_mux: mux-controller {
++		compatible = "gpio-mux";
++		mux-gpios = <&pio 8 1 GPIO_ACTIVE_LOW>,
++			    <&pio 8 2 GPIO_ACTIVE_LOW>;
++		#mux-control-cells = <0>;
++	};
++};
++
++&gpadc {
++	#address-cells = <1>;
++	#size-cells = <0>;
++	status = "okay";
++
++	channel@0 {
++		reg = <0>;
++	};
++};
++
++&gpio_keys_gamepad {
++	button-thumbl {
++		label = "GPIO Thumb Left";
++		gpios = <&pio 4 8 GPIO_ACTIVE_LOW>; /* PE8 */
++		linux,input-type = <EV_KEY>;
++		linux,code = <BTN_THUMBL>;
++	};
++
++	button-thumbr {
++		label = "GPIO Thumb Right";
++		gpios = <&pio 4 9 GPIO_ACTIVE_LOW>; /* PE9 */
++		linux,input-type = <EV_KEY>;
++		linux,code = <BTN_THUMBR>;
++	};
++};
++
++&pio {
++	joy_mux_pin: joy-mux-pin {
++		pins = "PI0";
++		function = "gpio_out";
++	};
++};

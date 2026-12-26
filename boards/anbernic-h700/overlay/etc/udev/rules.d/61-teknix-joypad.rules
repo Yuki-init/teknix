@@ -1,0 +1,4 @@
+# The H700 Anbernics' button and stick devices are merged by teknix-joypad (root) into "Anbernic H700 Gamepad". Hide
+# the originals from everyone else, so games and the frontends see one controller.
+SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{name}=="gpio-keys-gamepad|adc-joystick", ENV{ID_INPUT_JOYSTICK}="", \
+  ENV{LIBINPUT_IGNORE_DEVICE}="1", TAG-="uaccess", GROUP="root", MODE="0600"

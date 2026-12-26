@@ -1,2 +1,6 @@
-# RTL8821CS Wi-Fi/BT (rtw88)
+# RTL8821CS Wi-Fi/BT (rtw88), on the H700 Anbernics that have Wi-Fi
 linux-firmware-realtek
+# the FAT boot partition (boot.scr, model.txt): the image build makes it with these, and they can redo it on the device
+uboot-tools
+dosfstools
+mtools

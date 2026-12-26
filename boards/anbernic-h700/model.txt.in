@@ -1,0 +1,17 @@
+# TekNix: which Anbernic H700 handheld this card is in. Change the model= line to yours and save; the device tree
+# (dtbs/allwinner/sun50i-h700-anbernic-<model>.dtb) is loaded from it at every start. On the device: /boot/model.txt.
+# If the screen stays dark, try your model's later panel revision (-v2-panel or -rev6-panel).
+#
+#   rg28xx                 RG28XX
+#   rg34xx                 RG34XX
+#   rg34xx-sp              RG34XX SP          rg34xx-sp-v2-panel
+#   rg35xx-2024            RG35XX (2024)      rg35xx-2024-rev6-panel
+#   rg35xx-h               RG35XX H           rg35xx-h-rev6-panel
+#   rg35xx-plus            RG35XX Plus        rg35xx-plus-rev6-panel
+#   rg35xx-pro             RG35XX Pro
+#   rg35xx-sp              RG35XX SP          rg35xx-sp-v2-panel
+#   rg40xx-h               RG40XX H           rg40xx-h-v2-panel
+#   rg40xx-v               RG40XX V           rg40xx-v-v2-panel
+#   rgcubexx               RG CubeXX
+#   rg-sp                  RG-SP
+model=@MODEL_DEFAULT@

@@ -31,7 +31,7 @@ CONFIG_USB_CONFIGFS_NCM=y
 # --- firmware: Wi-Fi/BT from linux-firmware at runtime. The panel init files are built into the kernel: the panel
 # driver (built in) asks for its file when it probes, before the root filesystem is mounted, and with no initramfs
 # (where ROCKNIX keeps them) it would find nothing and leave the screen black.
-CONFIG_EXTRA_FIRMWARE="panels/anbernic,rg35xx-plus-panel.panel panels/anbernic,rg35xx-sp-v2-panel.panel"
+CONFIG_EXTRA_FIRMWARE="panels/anbernic,rg28xx-panel.panel panels/anbernic,rg34xx-panel.panel panels/anbernic,rg34xx-sp-panel.panel panels/anbernic,rg34xx-sp-v2-panel.panel panels/anbernic,rg35xx-plus-panel.panel panels/anbernic,rg35xx-plus-rev6-panel.panel panels/anbernic,rg35xx-sp-v2-panel.panel panels/anbernic,rg40xx-panel.panel panels/anbernic,rg40xx-v2-panel.panel panels/anbernic,rgcubexx-panel.panel"
 CONFIG_EXTRA_FIRMWARE_DIR="/teknix/kernels/h700/firmware"
 
 # --- Wi-Fi as modules: built in (as ROCKNIX has them) rtw88 asks for its firmware before the root filesystem is mounted

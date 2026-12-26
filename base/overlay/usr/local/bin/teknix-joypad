@@ -9,6 +9,9 @@ every event. A board's udev rule hides the sources from users, so the merged pad
 Run by teknix-joypad.service as root. Settings: /etc/teknix/joypad.conf, shell-style lines:
   NAME="Powkiddy RGB30 Gamepad"                   name of the merged device (button maps match on it)
   SOURCES="gpio-keys-control adc-joystick"        input device names to merge, as in /proc/bus/input/devices
+  OPTIONAL="adc-joystick"                         merged when present (one image for models with and without sticks)
+  KEYS="0x13d 0x13e"                              key codes the merged pad always has (here the stick clicks), so its
+                                                  button numbering, which button maps go by, is the same on every model
 Only the standard library: ioctl numbers and structs are Linux's (arm64/x86-64 layouts).
 """
 import fcntl, os, select, shlex, struct, sys, time
@@ -43,7 +46,8 @@ def settings():
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
                 conf[k.strip()] = " ".join(shlex.split(v))
-    return conf.get("NAME", "TekNix Gamepad"), conf.get("SOURCES", "").split()
+    return (conf.get("NAME", "TekNix Gamepad"), conf.get("SOURCES", "").split(), conf.get("OPTIONAL", "").split(),
+            [int(k, 0) for k in conf.get("KEYS", "").split()])
 
 def find(names, timeout=30):
     """Wait for every named input device; return {name: /dev/input/eventN}."""
@@ -69,15 +73,17 @@ def bits(fd, ev, maximum):
     return [i for i in range(maximum + 1) if buf[i // 8] >> (i % 8) & 1]
 
 def main():
-    name, sources = settings()
+    name, sources, optional, always = settings()
     if not sources:
         log(f"no SOURCES in {CONF}; nothing to merge"); return 0
-    devs = find(sources)
-    missing = [s for s in sources if s not in devs]
+    required = [s for s in sources if s not in optional]
+    devs = find(required)
+    missing = [s for s in required if s not in devs]
     if missing:
         log(f"input devices not found: {', '.join(missing)}"); return 1
-    fds, keys, axes = [], set(), {}
-    for n in sources:
+    devs.update(find([s for s in sources if s in optional], timeout=2))  # probed by now, if the model has them
+    fds, keys, axes = [], set(always), {}
+    for n in [s for s in sources if s in devs]:
         fd = os.open(devs[n], os.O_RDONLY | os.O_NONBLOCK)
         keys.update(bits(fd, EV_KEY, KEY_MAX))
         for code in bits(fd, EV_ABS, ABS_MAX):

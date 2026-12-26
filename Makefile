@@ -9,7 +9,7 @@
 #   make clean       remove work/build and out/<board> (built packages are in teknix-packages); distclean also removes work
 # Builds run natively (aarch64) in a rootless sandbox, builder/box.sh. Set TEKNIX_TOOLCHAIN to use another toolchain.
 
-FAMILY_h700   := rg35xxh rg35xxsp
+FAMILY_h700   := anbernic-h700
 FAMILY_rk356x := rgb30 rgds
 FAMILY_mt6893 := rp4pro
 FAMILIES      := h700 rk356x mt6893

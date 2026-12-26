@@ -16,14 +16,14 @@ from the Arch ARM repos, and on devices that can handle it, dock it to a monitor
 | `rp4pro` | Retroid Pocket 4 Pro | MediaTek MT6893 | Android boot image in boot_b | Working, runs TekNix (moved over 2026-12-20) |
 | `rgb30` | Powkiddy RGB30 | Rockchip RK3566 | U-Boot from SD | Planned |
 | `rgds` | Anbernic RG DS | Rockchip RK3568 | U-Boot from SD | Planned |
-| `rg35xxh` | Anbernic RG35XX H | Allwinner H700 | U-Boot from SD | Planned |
-| `rg35xxsp` | Anbernic RG35XX SP | Allwinner H700 | U-Boot from SD | Planned |
+| `anbernic-h700` | Anbernic RG28XX, RG34XX, RG34XX SP, RG35XX 2024/H/Plus/Pro/SP, RG40XX H/V, RG CubeXX, RG-SP: one image, the model set in `model.txt` on its FAT boot partition | Allwinner H700 | U-Boot from SD, boot.scr | RG35XX SP tested (earlier image); the rest untested |
 
 ## Layout
 
 ```
 base/       everything every board gets: package list, system config (package recipes: the teknix-packages repo)
-profiles/   sessions a board can offer: handheld (gamescope + ES-DE), handheld-lite (low-RAM), desktop (Omarchy Hyprland)
+profiles/   sessions a board can offer: handheld (gamescope + ES-DE), handheld-lite (low-RAM, ES-DE), handheld-mini
+            (low-RAM, SimpleMenu or RetroArch, no desktop), desktop (Omarchy Hyprland)
 boards/     one folder per device: board.conf (SoC, kernel, DTB, boot method, profiles), plus its own patches and config
 builder/    the build scripts the Makefile runs (sandbox, source fetching, boot firmware; image builder next)
 docs/       design notes and the plan
@@ -39,8 +39,8 @@ container). Nothing is installed on the host.
 
 ```
 make list            boards and chip families
-make rg35xxh         one board
-make h700            a chip family: h700 (RG35XX H, SP), rk356x (RGB30, RG DS), mt6893 (RP4 Pro)
+make anbernic-h700   one board
+make h700            a chip family: h700 (the Anbernic H700 handhelds), rk356x (RGB30, RG DS), mt6893 (RP4 Pro)
 make all             every board (-j works)
 make fetch           clone the pinned sources (builder/sources.conf) into work/src
 make clean           remove builds; distclean also removes the sources

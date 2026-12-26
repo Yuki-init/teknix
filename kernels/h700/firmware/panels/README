@@ -1,3 +1,4 @@
 Built into the kernel (config.fragment: CONFIG_EXTRA_FIRMWARE). Init sequences and timings for the generic MIPI panel driver (panel-mipi, which loads panels/<compatible>.panel),
 from ROCKNIX: projects/ROCKNIX/packages/linux-firmware/kernel-firmware/extra-firmware/panels (github.com/ROCKNIX/distribution).
-anbernic,rg35xx-plus-panel: the RG35XX Plus/SP panel; anbernic,rg35xx-sp-v2-panel: the SP's later panel revision.
+One per panel of the H700 Anbernics (the generic H700 image: every model's device tree, boards/h700). The *-v2 and
+*-rev6 files are later panel revisions of the same models.

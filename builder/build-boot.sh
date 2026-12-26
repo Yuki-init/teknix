@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds a board's boot firmware into out/<board>/. Runs in the box (builder/box.sh), called by the Makefile.
-#   uboot-extlinux  BL31 (TF-A from source, or a rkbin blob) + U-Boot -> out/<board>/$UBOOT_IMAGE + install.txt
+#   uboot-extlinux, uboot-script  BL31 (TF-A from source, or a rkbin blob) + U-Boot -> out/<board>/$UBOOT_IMAGE + install.txt
 #   android-bootimg nothing here yet (rp4pro: the RP4 project builds its boot image)
 # Builds shared by several boards (one TF-A platform, one U-Boot defconfig) happen once, under work/build.
 # boards/<board>/uboot-patches/*.patch are applied in order, in a U-Boot worktree of the board's own
@@ -25,7 +25,7 @@ case $BOOT_METHOD in
 android-bootimg)
   echo "$board: boot image comes from the RP4 project for now (rp4pro/build/laptop/31-build-kernel.sh, 32-make-bootimg.sh)"
   exit 0;;
-uboot-extlinux) ;;
+uboot-extlinux|uboot-script) ;;
 *) echo "$board: unknown BOOT_METHOD $BOOT_METHOD" >&2; exit 1;;
 esac
 
