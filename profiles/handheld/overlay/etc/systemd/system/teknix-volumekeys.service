@@ -8,6 +8,8 @@ After=teknix-handheld.service
 User=alarm
 # alarm's PipeWire, in the login session teknix-handheld.service opens (alarm is uid 1000 on every board)
 Environment=XDG_RUNTIME_DIR=/run/user/1000
+# gamescope's Xwayland, for teknix-volume-osd
+Environment=DISPLAY=:0 GDK_BACKEND=x11
 ExecStart=/usr/local/bin/teknix-volumekeys
 Restart=always
 RestartSec=2

@@ -1,0 +1,153 @@
+#!/usr/bin/python3 -I
+"""teknix-volume-osd: the volume on screen in handheld mode, over whatever gamescope shows (front end or game).
+
+Started and fed by teknix-volumekeys: each line on stdin is "<percent> <muted 0|1>"; the bar shows for SHOW
+seconds, then fades. Exits at end of input, or when gamescope's X server goes away.
+
+A transparent window the size of gamescope's X screen, marked GAMESCOPE_EXTERNAL_OVERLAY: gamescope paints it
+above everything and never gives it input focus. It is mapped only while shown: gamescope picks its external
+overlay when focus changes (a map does that, an opacity change does not), and a mapped overlay, even a clear one,
+makes it composite every frame. The fade-out sets _NET_WM_WINDOW_OPACITY, which gamescope reads as it paints.
+gamescope paints one external overlay at a time, so mangoapp would compete with it; TekNix uses MangoHud
+in-process instead.
+Needs DISPLAY (gamescope's Xwayland, :0).
+"""
+import ctypes, os, sys
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkX11", "3.0")
+from gi.repository import Gdk, GdkX11, GLib, Gtk  # noqa: E402
+
+SHOW = 1.5      # s fully shown after the last change
+FADE = 0.25     # s fade out
+TICK = 25       # ms per fade step
+ICONS = {"off": "", "low": "", "high": ""}  # Font Awesome: volume-xmark, volume-low, volume-high
+
+CSS = b"""
+window { background-color: transparent; }
+.pill { background-color: rgba(18, 18, 24, 0.82); border-radius: 26px; padding: 12px 22px; margin-top: 28px; }
+.icon { color: #ffffff; font-family: "Font Awesome 7 Free"; font-weight: 900; font-size: 22px; min-width: 30px; }
+.pct { color: #ffffff; font-family: "Adwaita Sans", "DejaVu Sans"; font-weight: bold; font-size: 18px; min-width: 52px; }
+levelbar { min-width: 240px; }
+levelbar trough { background-color: rgba(255, 255, 255, 0.22); border: none; border-radius: 5px; min-height: 10px; padding: 0; }
+levelbar block { border: none; border-radius: 5px; min-height: 10px; }
+levelbar block.filled { background-color: #ffffff; }
+levelbar block.empty { background-color: transparent; }
+.muted levelbar block.filled { background-color: rgba(255, 255, 255, 0.4); }
+"""
+
+
+class X:
+    """The two X properties GTK has no API for, set with Xlib on a connection of our own."""
+    def __init__(self):
+        self.lib = ctypes.CDLL("libX11.so.6")
+        self.lib.XOpenDisplay.restype = ctypes.c_void_p
+        self.lib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        self.lib.XInternAtom.restype = ctypes.c_ulong
+        self.lib.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+                                             ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+        self.lib.XFlush.argtypes = [ctypes.c_void_p]
+        self.dpy = self.lib.XOpenDisplay(None)
+        if not self.dpy:
+            sys.exit("teknix-volume-osd: cannot open the X display")
+        self.cardinal = self.atom("CARDINAL")
+
+    def atom(self, name):
+        return self.lib.XInternAtom(self.dpy, name.encode(), 0)
+
+    def set_cardinal(self, xid, name, value):
+        v = ctypes.c_ulong(value)  # format 32 is passed as longs
+        self.lib.XChangeProperty(self.dpy, xid, self.atom(name), self.cardinal, 32, 0, ctypes.byref(v), 1)
+        self.lib.XFlush(self.dpy)
+
+
+class Osd:
+    def __init__(self):
+        self.x = X()
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        screen = self.screen = Gtk.Window().get_screen()
+        Gtk.StyleContext.add_provider_for_screen(screen, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        w = self.win = Gtk.Window(type=Gtk.WindowType.POPUP)
+        visual = screen.get_rgba_visual()
+        if visual:
+            w.set_visual(visual)
+        w.set_app_paintable(True)
+        w.set_accept_focus(False)
+        w.move(0, 0)
+        root = Gdk.get_default_root_window()  # gamescope's X screen: the game size, e.g. 1334x750
+        w.set_size_request(root.get_width(), root.get_height())
+
+        self.pill = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER, valign=Gtk.Align.START)
+        self.pill.get_style_context().add_class("pill")
+        self.icon = Gtk.Label(xalign=0.5)
+        self.icon.get_style_context().add_class("icon")
+        self.bar = Gtk.LevelBar(min_value=0, max_value=100, valign=Gtk.Align.CENTER)
+        self.pct = Gtk.Label(xalign=1)
+        self.pct.get_style_context().add_class("pct")
+        for c in (self.icon, self.bar, self.pct):
+            self.pill.pack_start(c, False, False, 0)
+        w.add(self.pill)
+
+        w.realize()
+        self.xid = w.get_window().get_xid()
+        self.x.set_cardinal(self.xid, "GAMESCOPE_EXTERNAL_OVERLAY", 1)
+        self.pill.show_all()  # the window itself is mapped only while shown
+
+        self.hide_at = 0
+        self.fading = None
+        GLib.io_add_watch(GLib.IOChannel.unix_new(sys.stdin.fileno()), GLib.PRIORITY_DEFAULT,
+                          GLib.IOCondition.IN | GLib.IOCondition.HUP, self.on_input)
+
+    def opacity(self, frac):
+        self.x.set_cardinal(self.xid, "_NET_WM_WINDOW_OPACITY", int(max(0.0, min(1.0, frac)) * 0xFFFFFFFF))
+
+    def on_input(self, _ch, cond):
+        line = sys.stdin.readline()
+        if not line:
+            Gtk.main_quit()
+            return False
+        try:
+            pct, muted = line.split()[:2]
+            self.show(int(round(float(pct))), muted == "1")
+        except ValueError:
+            pass
+        return True
+
+    def show(self, pct, muted):
+        self.bar.set_value(max(0, min(100, pct)))
+        self.pct.set_text("Muted" if muted else f"{pct}%")
+        self.icon.set_text(ICONS["off" if muted or pct == 0 else "low" if pct < 50 else "high"])
+        ctx = self.pill.get_style_context()
+        (ctx.add_class if muted else ctx.remove_class)("muted")
+        if self.fading:
+            GLib.source_remove(self.fading)
+            self.fading = None
+        self.opacity(1)
+        if not self.win.get_visible():
+            self.win.show()
+        self.hide_at = GLib.get_monotonic_time() + int(SHOW * 1e6)
+        self.fading = GLib.timeout_add(TICK, self.fade)
+
+    def fade(self):
+        left = (self.hide_at + FADE * 1e6 - GLib.get_monotonic_time()) / (FADE * 1e6)
+        if left >= 1:
+            return True  # still in the shown part
+        self.opacity(left)
+        if left <= 0:
+            self.win.hide()
+            self.fading = None
+            return False
+        return True
+
+
+def main():
+    Osd()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
