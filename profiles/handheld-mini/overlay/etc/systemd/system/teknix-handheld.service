@@ -1,0 +1,23 @@
+[Unit]
+Description=TekNix handheld mode (sway + SimpleMenu or RetroArch)
+After=systemd-user-sessions.service seatd.service plymouth-quit-wait.service
+Wants=seatd.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+User=alarm
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=append:/tmp/teknix-handheld.log
+StandardError=inherit
+ExecStart=/usr/local/bin/teknix-handheld-session
+# no desktop to fall back to: quitting the frontend (SimpleMenu's Quit) starts it again
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical.target

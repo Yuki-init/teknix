@@ -1,0 +1,12 @@
+#!/bin/sh
+# Handheld mode (mini): sway as a kiosk compositor on the built-in panel, running the frontend fullscreen, as alarm.
+# Started by teknix-handheld.service on tty1. Log: /tmp/teknix-handheld.log. Sway config: /etc/teknix/sway-handheld.conf
+# The frontend: TEKNIX_FRONTEND, teknix-simplemenu (/etc/teknix/session.d/10-frontend.sh) or teknix-retroarch, chosen in
+# teknix-tools > Frontend (~/.config/teknix/session.conf). A board can set environment in /etc/teknix/session.d/*.sh.
+for f in /etc/teknix/session.d/*.sh; do [ -r "$f" ] && . "$f"; done
+[ -r "$HOME/.config/teknix/session.conf" ] && . "$HOME/.config/teknix/session.conf"
+# teknix-tools fills the screen and takes the controller, as under gamescope
+export LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=sway SDL_VIDEODRIVER=wayland TEKNIX_TOOLS_FULLSCREEN=1
+export TEKNIX_FRONTEND=${TEKNIX_FRONTEND:-teknix-simplemenu}
+cd "$HOME"
+exec sway --unsupported-gpu -c /etc/teknix/sway-handheld.conf

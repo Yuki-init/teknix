@@ -1,0 +1,6 @@
+# Our builds (recipes and builds in the teknix-packages repo): SimpleMenu and the frontend wrappers.
+# name                     recipe (teknix-packages/...)
+simplemenu                 simplemenu
+teknix-frontend-common     teknix-frontends
+teknix-frontend-simplemenu teknix-frontends
+teknix-frontend-retroarch  teknix-frontends

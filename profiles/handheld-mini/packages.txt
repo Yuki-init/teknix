@@ -1,0 +1,19 @@
+# handheld-mini profile: sway (kiosk) + SimpleMenu or RetroArch's own menu, for small low-RAM boards (H700: Mali-G31,
+# 1 GB). No ES-DE, no desktop mode. The frontends' wrappers are packages (local-packages.txt, teknix-frontends).
+# Cores: the systems this class of device plays, up to the N64, the PS1 and the PSP (image.sh: ROM_SYSTEMS); PS1 and Neo Geo
+# Pocket from the libretro buildbot (image.sh), as in handheld-lite.
+sway
+retroarch
+retroarch-assets-ozone
+libretro-core-info
+libretro-beetle-pce-fast
+libretro-gambatte
+libretro-genesis-plus-gx
+libretro-mgba
+libretro-mupen64plus-next
+libretro-nestopia
+libretro-picodrive
+libretro-ppsspp
+libretro-snes9x
+sdl2-compat
+sdl3

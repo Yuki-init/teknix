@@ -20,7 +20,10 @@
 # Left out on purpose: ROMs, BIOS, saves, Wi-Fi networks, Bluetooth pairings, ssh host keys (made at first boot).
 # Output: out/<board>/teknix-<board>-root.ext4 (+ .sha256, + .packages: the exact versions this build got).
 #   BOOT_METHOD=uboot-extlinux boards also get out/<board>/teknix-<board>.img, the whole SD card: GPT, U-Boot (make
-#   <board>) at UBOOT_OFFSET_KB, the root partition from 16 MiB with the kernel family's Image, DTB and extlinux.conf
+#   <board>) at UBOOT_OFFSET_KB, the root partition from 16 MiB with the kernel family's Image, DTB and extlinux.conf.
+#   BOOT_METHOD=uboot-script: the same card with a FAT boot partition first (BOOT_MB, mounted at /boot): Image, every
+#   device tree in DTBS, the board's boot.cmd as boot.scr, and model.txt (model=MODEL_DEFAULT) naming the one boot.scr
+#   loads (DTB_PREFIX<model>.dtb): one image for every model of a family, set from any computer.
 #   in /boot (make <family>-kernel first). The root partition grows to fill the card at first boot (systemd-repart).
 #   KEEP_TREE=1 keeps the tree in work/rootfs-<board>.
 #   TEKNIX_AUTHORIZED_KEYS  file of ssh public keys for root and alarm. sshd is key-only: without it, no ssh login.
@@ -56,11 +59,12 @@ list() { sed 's/#.*//' "$1" | awk 'NF{print $1}'; }
 if [ "${2:-}" != --inner ]; then
   [ "$(uname -m)" = aarch64 ] || { echo "needs an aarch64 host"; exit 1; }
   [ -f "$TARBALL" ] || { echo "no Arch Linux ARM tarball at $TARBALL (set TARBALL)"; exit 1; }
-  if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+  if [ "${BOOT_METHOD#uboot-}" != "$BOOT_METHOD" ]; then
     [ -f "$KOUT/Image" ] || { echo "no kernel in ${KOUT#"$T"/}: make $KERNEL_FAMILY-kernel"; exit 1; }
     [ -f "$OUT/$UBOOT_IMAGE" ] || { echo "no U-Boot in ${OUT#"$T"/}: make $BOARD"; exit 1; }
     # the root partition's id, for root= and fstab; new for every build
     export ROOT_PARTUUID=$(cat /proc/sys/kernel/random/uuid)
+    [ "$BOOT_METHOD" = uboot-script ] && export BOOT_PARTUUID=$(cat /proc/sys/kernel/random/uuid)
   fi
   run_hooks host_prepare
   exec unshare --map-auto --map-root-user --mount --pid --uts --ipc --fork --kill-child "$0" "$BOARD" --inner
@@ -111,7 +115,7 @@ PKGS=(); for l in "${LAYERS[@]}"; do [ -f "$l/packages.txt" ] && PKGS+=($(list "
 mkdir -p "$R/usr/share/teknix"
 for l in "${LAYERS[@]}"; do
   [ "$l" = "$T/profiles/desktop" ] && continue
-  for f in packages.txt local-packages.txt; do [ -f "$l/$f" ] && list "$l/$f"; done
+  for f in packages.txt local-packages.txt; do [ ! -f "$l/$f" ] || list "$l/$f"; done
 done | sort -u > "$R/usr/share/teknix/protected-packages"
 echo "installing ${#PKGS[@]} packages from the repos (log: ${LOG#"$T"/})"
 # overwrite: libretro-core-info and libretro-pcsx-rearmed both ship an .info file
@@ -120,13 +124,32 @@ pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"
 # the board, for the About box, teknix-update and the hooks below
 install -Dm644 "$BD/board.conf" "$R/etc/teknix/board.conf"
 # U-Boot boards: kernel, device tree and modules from out/kernel-<family>; extlinux.conf for U-Boot's boot scan
-if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+if [ "${BOOT_METHOD#uboot-}" != "$BOOT_METHOD" ]; then
   KVER=$(ls "$KOUT/modules/lib/modules")
   rm -rf "$R"/usr/lib/modules/*; cp -a "$KOUT/modules/lib/modules/$KVER" "$R/usr/lib/modules/"; chown -R 0:0 "$R/usr/lib/modules"
   in_root depmod "$KVER"
   install -Dm644 "$KOUT/Image" "$R/boot/Image"
-  install -Dm644 "$KOUT/dtbs/$DTB" "$R/boot/dtbs/$DTB"
   echo "$KVER $(cat "$KOUT/SOURCE")" > "$R/boot/kernel.version"
+fi
+if [ "$BOOT_METHOD" = uboot-script ]; then
+  # the FAT boot partition's files, in /boot (its mount point; they move to the partition when the card is made)
+  n=0; for d in $(cd "$KOUT/dtbs" && ls $DTBS); do install -Dm644 "$KOUT/dtbs/$d" "$R/boot/dtbs/$d"; n=$((n+1)); done
+  [ -f "$R/boot/dtbs/$DTB_PREFIX$MODEL_DEFAULT.dtb" ] || { echo "no device tree for MODEL_DEFAULT=$MODEL_DEFAULT"; exit 1; }
+  echo "boot partition: $n device trees"
+  fill() { sed -e "s|@MODEL_DEFAULT@|$MODEL_DEFAULT|g" -e "s|@DTB_PREFIX@|$DTB_PREFIX|g" \
+               -e "s|@ROOT_PARTUUID@|$ROOT_PARTUUID|g" -e "s|@KERNEL_CMDLINE@|${KERNEL_CMDLINE:-}|g" "$1"; }
+  fill "$BD/model.txt.in" | sed 's/$/\r/' > "$R/boot/model.txt"     # CRLF: Windows' Notepad shows the lines too
+  # mkimage (uboot-tools) and the FAT tools (dosfstools, mtools) are the board's packages: the build uses the image's
+  fill "$BD/boot.cmd" > "$R/boot/boot.cmd"
+  in_root mkimage -q -A arm64 -T script -C none -n "TekNix $BOARD" -d /boot/boot.cmd /boot/boot.scr
+  cat > "$R/etc/fstab" <<EOF
+# <device>                                    <dir> <type> <options>                   <dump> <fsck>
+PARTUUID=$ROOT_PARTUUID  /     ext4   rw,noatime,x-systemd.growfs 0      1
+PARTUUID=$BOOT_PARTUUID  /boot vfat   rw,noatime,fmask=0022,dmask=0022,nofail 0 2
+EOF
+fi
+if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+  install -Dm644 "$KOUT/dtbs/$DTB" "$R/boot/dtbs/$DTB"
   mkdir -p "$R/boot/extlinux"
   cat > "$R/boot/extlinux/extlinux.conf" <<EOF
 # TekNix on the $BOARD_NAME, kernel $KVER (builder/build-image.sh)
@@ -142,6 +165,8 @@ EOF
 # <device>                                    <dir> <type> <options>                   <dump> <fsck>
 PARTUUID=$ROOT_PARTUUID  /     ext4   rw,noatime,x-systemd.growfs 0      1
 EOF
+fi
+if [ "${BOOT_METHOD#uboot-}" != "$BOOT_METHOD" ]; then
   # grow the root partition into the rest of the card at first boot (then x-systemd.growfs grows the filesystem)
   mkdir -p "$R/etc/repart.d"; printf '[Partition]\nType=root\n' > "$R/etc/repart.d/50-root.conf"
   # --discard=no: by default repart also discards the free space around partitions, which on an SD card zeroes the gap
@@ -151,6 +176,16 @@ EOF
     > "$R/etc/systemd/system/systemd-repart.service.d/10-teknix-keep-uboot.conf"
 fi
 run_hooks install_files
+if [ "$BOOT_METHOD" = uboot-script ]; then
+  # /boot's files go to the FAT boot partition (made with the image's own tools); the root filesystem keeps /boot as
+  # its empty mount point
+  F=$OUT/teknix-$BOARD-boot.vfat; rm -f "$F"; truncate -s "${BOOT_MB:-256}M" "$R/tmp/boot.vfat"
+  in_root sh -c 'set -e; f=/tmp/boot.vfat; mkfs.vfat -F 32 -n TEKNIX-BOOT $f >/dev/null; cd /boot
+    find . -mindepth 1 -type d | sort | while read -r x; do mmd -i $f "::${x#./}"; done
+    find . -type f | while read -r x; do mcopy -i $f "$x" "::${x#./}"; done'
+  echo "boot partition: $(du -sh "$R/boot" | cut -f1) in ${BOOT_MB:-256} MiB"
+  mv "$R/tmp/boot.vfat" "$F"; find "$R/boot" -mindepth 1 -delete
+fi
 
 # --- system configuration
 echo "$BOARD" > "$R/etc/hostname"; ln -sf "/usr/share/zoneinfo/$TIMEZONE" "$R/etc/localtime"
@@ -237,17 +272,25 @@ truncate -s $((BS*BC)) "$I"; e2fsck -fn "$I" 2>&1 | tail -1
 (cd "$OUT" && sha256sum "$(basename "$I")" | tee "$(basename "$I").sha256"); ls -la "$I"
 
 # --- whole card for U-Boot boards: GPT, U-Boot in front of the first partition, the root partition from 16 MiB
-if [ "$BOOT_METHOD" = uboot-extlinux ]; then
+if [ "${BOOT_METHOD#uboot-}" != "$BOOT_METHOD" ]; then
   D=$OUT/teknix-$BOARD.img; rm -f "$D"
   rootmb=$(( ($(stat -c %s "$I") + 1048575) / 1048576 ))
-  truncate -s $(( (16 + rootmb + 1) * 1048576 )) "$D"
+  bootmb=0; [ "$BOOT_METHOD" = uboot-script ] && bootmb=${BOOT_MB:-256}
+  truncate -s $(( (16 + bootmb + rootmb + 1) * 1048576 )) "$D"
   # root-arm64 type (systemd-repart finds it), legacy BIOS bootable attribute (U-Boot's extlinux scan)
   # A GPT's entry array normally fills sectors 2-33 (to 17 KiB). U-Boot below that (Allwinner: 8 KiB) would overwrite
   # it, so the array is cut to end before U-Boot: 4 entries per 512-byte sector from sector 2.
   tl=128; [ $(( UBOOT_OFFSET_KB * 2 )) -lt 34 ] && tl=$(( (UBOOT_OFFSET_KB * 2 - 2) * 4 ))
-  printf 'label: gpt\ntable-length: %s\nfirst-lba: 34\nstart=16MiB, size=%sMiB, type=b921b045-1df0-41c3-af44-4c6f280d3fae, uuid=%s, name=teknix, attrs=LegacyBIOSBootable\n' \
-    "$tl" "$rootmb" "$ROOT_PARTUUID" | sfdisk -q "$D"
-  dd if="$I" of="$D" bs=1M seek=16 conv=notrunc status=none
+  if [ "$BOOT_METHOD" = uboot-script ]; then
+    # 1: FAT boot (Microsoft basic data, so every computer shows it), the one U-Boot boots from; 2: root
+    printf 'label: gpt\ntable-length: %s\nfirst-lba: 34\nstart=16MiB, size=%sMiB, type=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7, uuid=%s, name=teknix-boot, attrs=LegacyBIOSBootable\nstart=%sMiB, size=%sMiB, type=b921b045-1df0-41c3-af44-4c6f280d3fae, uuid=%s, name=teknix\n' \
+      "$tl" "$bootmb" "$BOOT_PARTUUID" $((16 + bootmb)) "$rootmb" "$ROOT_PARTUUID" | sfdisk -q "$D"
+    dd if="$F" of="$D" bs=1M seek=16 conv=notrunc status=none; rm -f "$F"
+  else
+    printf 'label: gpt\ntable-length: %s\nfirst-lba: 34\nstart=16MiB, size=%sMiB, type=b921b045-1df0-41c3-af44-4c6f280d3fae, uuid=%s, name=teknix, attrs=LegacyBIOSBootable\n' \
+      "$tl" "$rootmb" "$ROOT_PARTUUID" | sfdisk -q "$D"
+  fi
+  dd if="$I" of="$D" bs=1M seek=$((16 + bootmb)) conv=notrunc status=none
   dd if="$OUT/$UBOOT_IMAGE" of="$D" bs=1K seek="$UBOOT_OFFSET_KB" conv=notrunc status=none
   [ "${KEEP_ROOT_IMAGE:-0}" = 1 ] || rm -f "$I" "$I.sha256"
   (cd "$OUT" && sha256sum "$(basename "$D")" | tee "$(basename "$D").sha256"); ls -la "$D"
