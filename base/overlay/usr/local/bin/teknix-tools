@@ -784,6 +784,7 @@ class Session(Page):
         if self.changed:
             if HANDHELD:
                 self.heading("Apply")
+                self.note("The frontend restarts when you close Tools.")
                 self.button("Restart the frontend now", self.restart)
             else:
                 self.note("The frontend change applies the next time handheld mode starts.")
@@ -800,6 +801,7 @@ class Session(Page):
 
     def set_frontend(self, value):
         conf_set("TEKNIX_FRONTEND", value)
+        self.app.restart_on_quit = HANDHELD
         self.refresh(changed=True)
 
     def set_only(self, on):
@@ -813,6 +815,8 @@ class Session(Page):
                 os.replace(hidden, entry)
         except OSError as e:
             self.say(f"Could not move the Desktop Mode entry: {e}")
+        # the frontends read ~/ROMs/tools only at startup (Pegasus: teknix-pegasus-sync), so restart on leaving Tools
+        self.app.restart_on_quit = HANDHELD
         self.refresh(changed=True)
 
     def restart(self):
@@ -870,6 +874,7 @@ textview, textview text { background: #1a1b26; color: #c0caf5; }
 class App:
     def __init__(self, start):
         self.start = start
+        self.restart_on_quit = False
         self.gtk = Gtk.Application(application_id=None)
         self.gtk.connect("activate", self.activate)
 
@@ -917,6 +922,8 @@ class App:
         self.push(PAGES[key](self))
 
     def quit(self):
+        if self.restart_on_quit:  # a frontend setting changed in handheld mode (Session page): apply it now
+            subprocess.run(["systemctl", "restart", "--no-block", "teknix-handheld.service"], check=False)
         self.win.close()
 
     def key(self, _c, keyval, _code, _state):

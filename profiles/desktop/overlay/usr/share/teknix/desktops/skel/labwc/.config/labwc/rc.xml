@@ -6,6 +6,10 @@
   <touch deviceName="Hynitron cst3xx Touchscreen" mapToOutput="DSI-1" mouseEmulation="yes" />
   <keyboard>
     <default />
+    <!-- the volume keys (labwc's defaults have none) -->
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="sh -c 'wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+'" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" /></keybind>
     <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
     <keybind key="W-d"><action name="Execute" command="wmenu-run" /></keybind>
     <keybind key="W-space"><action name="ShowMenu" menu="root-menu" /></keybind>

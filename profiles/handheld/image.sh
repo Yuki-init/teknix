@@ -21,7 +21,7 @@ configure() {
   # keep our patched builds when the repos publish newer ones (teknix-update checks this line)
   sed -i 's/^#\?IgnorePkg *=.*/IgnorePkg   = gamescope mangohud/' "$R/etc/pacman.conf"
   grep -q '^IgnorePkg *= gamescope' "$R/etc/pacman.conf" || { echo "IgnorePkg not set"; exit 1; }
-  in_root systemctl enable teknix-handheld 2>&1 | grep -vi created || true
+  in_root systemctl enable teknix-handheld teknix-volumekeys 2>&1 | grep -vi created || true
   # passwordless sudo for alarm: sudo wants its rules root-owned and not writable by others
   chown 0:0 "$R/etc/sudoers.d/10-teknix-alarm"; chmod 0440 "$R/etc/sudoers.d/10-teknix-alarm"
   in_root visudo -cf /etc/sudoers.d/10-teknix-alarm >/dev/null || { echo "sudoers rule does not parse"; exit 1; }
