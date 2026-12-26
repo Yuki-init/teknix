@@ -49,3 +49,14 @@ make clean           remove builds; distclean also removes the sources
 Output goes to `out/<board>/`. Today that is the boot firmware (U-Boot with its BL31 and, on Rockchip, the DDR blob)
 with an `install.txt` saying where it goes on the SD card. Builds are reproducible: the same pinned sources give the
 same bytes. Kernel and root filesystem targets come next.
+
+## Licence
+
+TekNix's own code (the build system, scripts, overlays and configuration) is GPL-2.0-or-later: see [COPYING](COPYING).
+Parts that come from elsewhere keep their own licences:
+- `kernels/*/patches`: Linux kernel patches, GPL-2.0 (some device trees GPL-2.0-only OR BSD-2-Clause, as their
+  headers say), most from [ROCKNIX](https://github.com/ROCKNIX/distribution) (GPL-2.0).
+- `kernels/h700/firmware/panels`: panel init sequences from ROCKNIX.
+
+The images TekNix builds contain Arch Linux ARM packages under their own licences. Proprietary firmware is never in
+this repository (see `.gitignore`); boards that need it say where it comes from.
