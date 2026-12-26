@@ -1,0 +1,5 @@
+# Anbernic H700: the merged "Anbernic H700 Gamepad" (teknix-joypad: uinput, bus virtual, 5458:0001 v1) for PortMaster's
+# ports (mod_TekNix.txt). Buttons in key-code order as in RetroArch's map (h700-gamepad.cfg). SDL's a is the bottom
+# button (B on the Nintendo-style pad), b the right one (A), as ports expect: the A/B labels of RP4 Pro's mapping
+# were the wrong way round here. Sticks: models that have them (the others have no axes).
+06000000585400000100000001000000,Anbernic H700 Gamepad,a:b0,b:b1,x:b2,y:b3,back:b8,start:b9,guide:b10,leftstick:b11,rightstick:b12,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Linux,

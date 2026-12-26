@@ -1,4 +1,5 @@
-# Our builds (recipes and builds in the teknix-packages repo): ES-DE's GL ES build and its image library.
+# Our builds (recipes and builds in the teknix-packages repo): ES-DE's GL ES build and its image library; PortMaster's glue.
 # name              recipe (teknix-packages/...)
 freeimage           freeimage
 emulationstation-de es-de-rp4
+teknix-portmaster   teknix-portmaster

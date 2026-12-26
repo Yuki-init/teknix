@@ -30,16 +30,4 @@ sdl2-compat
 sdl3
 stella
 xorg-xwayland
-# PortMaster (teknix-portmaster): the ports' runtimes (squashfs images) mounted without root
-squashfuse
-# PortMaster's GUI (PySDL2) and many ports
-sdl2_ttf
-sdl2_image
-sdl2_mixer
-sdl2_gfx
-# tools PortMaster's port scripts and patchers expect (handheld firmwares ship them)
-zip
-unzip
-jq
-# Ship of Harkinian links it (the other HarbourMasters ports bundle or skip it)
-sdl2_net
+# PortMaster: package teknix-portmaster (local-packages.txt), which brings what the ports need

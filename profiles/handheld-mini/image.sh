@@ -2,7 +2,7 @@
 # Buildbot cores as in handheld-lite: BUILDBOT_CORES (board.conf) or this profile's default.
 # ROM folders: the systems this class of device plays, up to the N64, the PS1 and the PSP (ES-DE's system names; one per
 # system, no regional duplicates). ROM_SYSTEMS (board.conf) overrides.
-ROM_SYSTEMS=${ROM_SYSTEMS:-nes fds snes n64 gb gbc gba mastersystem gamegear sg-1000 megadrive megacd sega32x pcengine pcenginecd ngp ngpc psx psp tools}
+ROM_SYSTEMS=${ROM_SYSTEMS:-nes fds snes n64 gb gbc gba mastersystem gamegear sg-1000 megadrive megacd sega32x pcengine pcenginecd ngp ngpc psx psp ports tools}
 BUILDBOT_CORES=${BUILDBOT_CORES:-pcsx_rearmed mednafen_ngp}
 CORES=${CORES:-$W/dl/cores}; BUILDBOT=https://buildbot.libretro.com/nightly/linux/aarch64/latest
 

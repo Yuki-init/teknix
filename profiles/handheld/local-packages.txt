@@ -12,3 +12,4 @@ teknix-frontend-common     teknix-frontends
 teknix-frontend-simplemenu teknix-frontends
 teknix-frontend-retroarch  teknix-frontends
 skyscraper          skyscraper
+teknix-portmaster   teknix-portmaster
