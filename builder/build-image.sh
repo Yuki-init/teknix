@@ -175,6 +175,9 @@ for g in seat video input render audio; do in_root gpasswd -a alarm $g >/dev/nul
 mkdir -p "$R/var/lib/systemd/linger"; touch "$R/var/lib/systemd/linger/alarm"
 put "$R/etc/skel" "$H" 1000
 for l in "${LAYERS[@]}"; do [ -d "$l/home" ] && put "$l/home" "$H" 1000; done
+# the same files kept in the image, so teknix-desktop-switch can put a desktop's back (e.g. the board's Hyprland config)
+mkdir -p "$R/usr/share/teknix/home"
+for l in "${LAYERS[@]}"; do [ -d "$l/home" ] && put "$l/home" "$R/usr/share/teknix/home" 0; done
 if [ -n "${TEKNIX_AUTHORIZED_KEYS:-}" ]; then
   for d in "$H" "$R/root"; do mkdir -p "$d/.ssh"; sed 's/\r$//' "$TEKNIX_AUTHORIZED_KEYS" > "$d/.ssh/authorized_keys"; chmod 700 "$d/.ssh"; chmod 600 "$d/.ssh/authorized_keys"; done
 else

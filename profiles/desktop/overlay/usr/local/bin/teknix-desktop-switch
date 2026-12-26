@@ -10,7 +10,11 @@
 #      by that is removed (pacman -Rns), so whatever the system, the frontends or the new desktop still need stays.
 #      Its CONFIG paths are removed from the home (they are in the backup).
 #   5. puts back what TekNix itself needs if the old desktop provided it (power-profiles-daemon)
-#   6. runs the new desktop's SETUP as alarm and records it in /var/lib/teknix/desktop/current
+#   6. sets up the new desktop's home as the image build does: /etc/skel if its SKEL=etc (Omarchy ships its configs
+#      there), not over existing files; then TekNix's own files for its CONFIG paths (/usr/share/teknix/home: the
+#      board's and profiles' home files, e.g. the RP4's Hyprland rotation and bindings), over the defaults; then
+#      desktops/skel/<id>, not over existing files; then runs its SETUP as alarm and records it in
+#      /var/lib/teknix/desktop/current
 # Log: the journal (teknix-tools shows it while it runs) and /var/log/teknix-desktop-switch.log.
 set -uo pipefail
 NEW=${1:?usage: teknix-desktop-switch <desktop id>}
@@ -94,6 +98,15 @@ systemctl enable --now power-profiles-daemon.service 2>/dev/null || true
 
 say "6/6 setting up $(field "$NEW" NAME)"
 mkdir -p $STATE; echo "$NEW" > $STATE/current
+if [ "$(field "$NEW" SKEL)" = etc ]; then   # Omarchy: its configs come from /etc/skel, as for a new user
+  runuser -u $U -- cp -rn --no-preserve=ownership /etc/skel/. "$H/" && echo "defaults: /etc/skel -> ~ (not over yours)"
+fi
+TH=/usr/share/teknix/home   # TekNix's (board, profile) files in the desktop's own paths: over the defaults, as in the image
+for p in $(field "$NEW" CONFIG); do
+  [ -e "$TH/$p" ] || continue
+  runuser -u $U -- mkdir -p "$(dirname "$H/$p")" && runuser -u $U -- cp -rfT --no-preserve=ownership "$TH/$p" "$H/$p" \
+    && echo "TekNix config: ~/$p"
+done
 SK=$DIR/skel/$NEW   # the desktop's TekNix starter files (RP4 rotation, bar, way back to handheld): never over yours
 [ -d "$SK" ] && runuser -u $U -- cp -rn --no-preserve=ownership "$SK/." "$H/" && echo "starter config: $SK -> ~"
 S=$(field "$NEW" SETUP)

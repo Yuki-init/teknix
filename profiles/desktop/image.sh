@@ -16,6 +16,8 @@ user_setup() {
   # Omarchy's own install path for a new user without a session (as its ISO does): xdg dirs, browser, theme
   as_alarm OMARCHY_SETUP_CONTEXT=iso-chroot omarchy-provision-user --first-install > "$OUT/omarchy.log" 2>&1 \
     || echo "omarchy-provision-user: exit $? (log: ${OUT#"$T"/}/omarchy.log)"
+  # no web apps (ChatGPT, Netflix, WhatsApp, ...: /etc/skel and the setup add a dozen or more); Omarchy's menu can add one
+  as_alarm omarchy-webapp-remove-all >> "$OUT/omarchy.log" 2>&1 || echo "omarchy-webapp-remove-all: exit $?"
   [ -s "$H/.local/state/omarchy/current/theme.name" ] && echo "omarchy theme: $(cat "$H/.local/state/omarchy/current/theme.name")" \
     || { echo "omarchy: no theme set, see ${OUT#"$T"/}/omarchy.log"; tail -15 "$OUT/omarchy.log"; exit 1; }
 }

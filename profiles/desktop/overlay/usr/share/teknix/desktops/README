@@ -7,6 +7,7 @@ Each <id>.conf is a shell fragment:
                 or /usr/share/xsessions/<f> (X11, started with xinit on tty1); teknix-desktop-session runs its Exec
   SESSION       a command instead of SESSION_FILE (Omarchy)
   CONFIG        paths under the home the desktop owns: backed up and removed when switching away
+  SKEL=etc      seed the home from /etc/skel first (not over existing files), as useradd -m does (Omarchy)
   SETUP         run as alarm after installing (bash -c)
   NOTE          a line shown before switching
 When switching, everything in ~/.config and ~/.local/state is backed up first, to
