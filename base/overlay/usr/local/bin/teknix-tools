@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
 
-  teknix-tools [wifi | bluetooth | network | power | session | update | android]     (no page: the tools menu)
+  teknix-tools [wifi | bluetooth | network | power | session | update | themes | android]     (no page: the tools menu)
 
 Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
 from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
@@ -17,6 +17,8 @@ import fcntl, glob, os, re, shutil, struct, subprocess, sys, threading
 
 HANDHELD = os.environ.get("XDG_CURRENT_DESKTOP", "").lower() == "gamescope" or "GAMESCOPE_WAYLAND_DISPLAY" in os.environ \
     or os.environ.get("TEKNIX_TOOLS_FULLSCREEN") == "1"
+# boards with a desktop mode (teknix-desktop.service): not the small handhelds (handheld-mini profile)
+HAS_DESKTOP = any(os.path.exists(f"{d}/teknix-desktop.service") for d in ("/etc/systemd/system", "/usr/lib/systemd/system"))
 if HANDHELD:   # GTK's GL and Vulkan renderers fail under gamescope's Xwayland; software drawing is plenty here
     os.environ.setdefault("GSK_RENDERER", "cairo")
 
@@ -86,11 +88,12 @@ def _ioc(direction, nr, size):
 
 
 def esde_swapped():
+    """A on the east button? As ES-DE is set; without ES-DE (SimpleMenu, RetroArch), as they have it: yes."""
     try:
         s = open(os.path.expanduser("~/ES-DE/settings/es_settings.xml")).read()
         return re.search(r'name="InputSwapButtons" value="true"', s) is not None
     except OSError:
-        return False
+        return True
 
 
 class Pad:
@@ -250,14 +253,14 @@ class Menu(Page):
         for key, cls in PAGES.items():
             self.button(cls.title, self.app.open, key)
         # desktop mode from here too: with RetroArch as the frontend there is no ~/ROMs/tools entry to start it
-        if HANDHELD and shutil.which("teknix-mode") and conf_get().get("TEKNIX_HANDHELD_ONLY") != "1":
+        if HANDHELD and HAS_DESKTOP and conf_get().get("TEKNIX_HANDHELD_ONLY") != "1":
             self.button("Desktop mode", self.desktop)
         self.button("Close", self.app.quit)
+        self.focus_first()
 
     def desktop(self):
         self.say("Starting desktop mode…")
         run(["teknix-mode", "desktop"])
-        self.focus_first()
 
 
 class Choice(Page):
@@ -767,7 +770,7 @@ def list_desktops():
 
 
 class Session(Page):
-    title = "Frontend & desktop"
+    title = "Frontend & desktop" if HAS_DESKTOP else "Frontend"
 
     def refresh(self, changed=False):
         self.changed = changed or getattr(self, "changed", False)
@@ -778,12 +781,13 @@ class Session(Page):
         self.say("")
         self.heading("Frontend (handheld mode)")
         for value, name, binary in FRONTENDS:
-            if shutil.which(binary) or shutil.which(value):
+            if shutil.which(value) and shutil.which(binary):   # the wrapper (its package) and the program
                 self.button(("✓ " if value == fe else "   ") + name, self.set_frontend, value)
-        self.heading("Desktop mode")
-        self.button("Handheld only: on (desktop mode is off)" if only else "Handheld only: off (desktop mode is on)",
-                    self.set_only, not only)
-        if not only:
+        if HAS_DESKTOP:
+            self.heading("Desktop mode")
+            self.button("Handheld only: on (desktop mode is off)" if only else "Handheld only: off (desktop mode is on)",
+                        self.set_only, not only)
+        if HAS_DESKTOP and not only:
             desktops = list_desktops()
             if desktops:
                 cur = current_desktop()
@@ -833,6 +837,58 @@ class Session(Page):
         run(["systemctl", "restart", "--no-block", "teknix-handheld.service"])
 
 
+class Themes(Page):
+    """SimpleMenu themes, downloaded from their authors' GitHub repositories (teknix-simplemenu-themes)."""
+    title = "SimpleMenu themes"
+    TOOL = "teknix-simplemenu-themes"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.busy = None
+
+    def refresh(self):
+        if not self.busy:
+            run([self.TOOL, "list", "--tsv"], self.draw)
+
+    def draw(self, rc, out, err):
+        self.clear()
+        if rc:
+            self.say("Could not list the themes: " + first_line(err)); return
+        if not self.busy:
+            self.say("A: download or remove. Choose the theme in SimpleMenu: Start, then Theme.")
+        for line in out.splitlines():
+            name, res, have, repo, lic = (line.split("\t") + [""] * 5)[:5]
+            sub = (res.replace(",", " · ") + ("   ✓" if have else "")) if res else ""
+            self.button(("✓ " if have else "   ") + name, self.pick, name, bool(have), repo, sub=sub)
+        self.note("Themes are downloaded from their authors' GitHub pages onto this device. Most have no licence, "
+                  "so they are for your own use and are not part of TekNix. The stock theme (0A) is always there.")
+        self.focus_first()
+
+    def pick(self, name, have, repo):
+        if self.busy:
+            return
+        if not have:
+            self.install(name); return
+        self.app.push(Choice(self.app, name, f"{name} is installed (github.com/{repo}).",
+                             [("Download again (update)", lambda: self.install(name)),
+                              ("Remove", lambda: self.change(["remove", name], f"Removing {name}…"))]))
+
+    def install(self, name):
+        self.change(["install", name], f"Downloading {name}…")
+
+    def change(self, args, text):
+        self.busy = args[-1]
+        self.say(text)
+
+        def done(rc, out, err):
+            self.busy = None
+            self.say(first_line(out) if not rc else "Failed: " + first_line(err or out))
+            if HANDHELD and conf_get().get("TEKNIX_FRONTEND") == "teknix-simplemenu":
+                self.app.restart_on_quit = True  # SimpleMenu reads its themes when it starts
+            self.refresh()
+        run([self.TOOL] + args, done, timeout=900)
+
+
 class Android(Page):
     title = "Reboot to Android"
 
@@ -860,6 +916,8 @@ class Android(Page):
 
 PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Power, "session": Session,
          "update": Update}
+if shutil.which("teknix-simplemenu-themes") and os.path.exists("/usr/lib/simplemenu/simplemenu"):
+    PAGES["themes"] = Themes
 if os.path.exists("/usr/local/bin/teknix-reboot-android"):   # boards that can switch to Android (RP4 Pro, kernel m10)
     PAGES["android"] = Android
 

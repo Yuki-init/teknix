@@ -8,4 +8,7 @@ mangohud            mangohud-rp4
 pegasus-frontend    pegasus-frontend
 pegasus-themes      pegasus-themes
 simplemenu          simplemenu
+teknix-frontend-common     teknix-frontends
+teknix-frontend-simplemenu teknix-frontends
+teknix-frontend-retroarch  teknix-frontends
 skyscraper          skyscraper
