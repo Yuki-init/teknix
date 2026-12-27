@@ -1,6 +1,7 @@
 # TekNix build
 #   make <board>     boot firmware for one board, in out/<board>/
 #   make <board>-image  the board's root filesystem image (builder/build-image.sh; boards with an image.sh)
+#   make release RELEASE="<board>..."  the release files of built images in out/release/<version>/ (builder/release.sh)
 #   make <family>-kernel  a kernel family from kernels/<family> (builder/build-kernel.sh)
 #   make <family>    every board of a chip family (h700, rk356x, mt6893)
 #   make all         every board
@@ -19,7 +20,7 @@ BOX := builder/box.sh
 KERNELS := $(patsubst kernels/%/config.fragment,%-kernel,$(wildcard kernels/*/config.fragment))
 IMAGES := $(patsubst boards/%/image.sh,%-image,$(wildcard boards/*/image.sh))
 
-.PHONY: all list fetch clean distclean $(FAMILIES) $(BOARDS) $(IMAGES) $(KERNELS)
+.PHONY: all list fetch release clean distclean $(FAMILIES) $(BOARDS) $(IMAGES) $(KERNELS)
 .DEFAULT_GOAL := list
 
 all: $(BOARDS)
@@ -36,6 +37,11 @@ $(KERNELS): work/.fetched
 $(IMAGES):
 	builder/build-image.sh $(@:-image=)
 
+# The boards of the current release (images built first: make <board>-image)
+RELEASE ?= anbernic-h700 rp4pro
+release:
+	builder/release.sh $(RELEASE)
+
 # Re-fetch when the pinned versions change.
 work/.fetched: builder/sources.conf
 	$(BOX) bash builder/fetch.sh
@@ -50,7 +56,7 @@ list:
 	@$(foreach f,$(FAMILIES),echo "  $(f): $(FAMILY_$(f))";)
 	@echo "Kernels: $(KERNELS)"
 	@echo "Images: $(IMAGES)"
-	@echo "Targets: make <board> | make <family> | make <board>-image | make all | make fetch | make clean | make distclean"
+	@echo "Targets: make <board> | make <family> | make <board>-image | make release | make all | make fetch | make clean | make distclean"
 
 clean:
 	rm -rf work/build $(addprefix out/,$(BOARDS))

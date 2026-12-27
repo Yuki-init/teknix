@@ -22,9 +22,16 @@ if [ $YES = 0 ]; then
 fi
 echo "erasing $DEV ($(( cap / 1000000000 )) GB) for TekNix on $BOARD"
 (cd "$T/out/$BOARD" && sha256sum -c --quiet "teknix-$BOARD.img.sha256") && echo "image checksum ok"
+# hold udev off the card until it is verified: udev leaves a locked disk alone and handles it once unlocked, so the
+# desktop cannot auto-mount (and so change) the new filesystems in between. Mounting btrfs read-write writes to it,
+# and even FAT sets a dirty flag (2026-12-27: a read-back failed that way).
+exec 9<"$DEV"; flock -x 9
 dd if="$IMG" of="$DEV" bs=4M conv=fsync status=progress
 # the backup GPT belongs at the end of the card, not of the image
-sfdisk -q --relocate gpt-bak-std "$DEV"; partprobe "$DEV" 2>/dev/null || true
+sfdisk -q --lock=no --relocate gpt-bak-std "$DEV"; partprobe "$DEV" 2>/dev/null || true
+# in case something mounted them anyway (a desktop that ignores the lock): unmount before reading back
+udevadm settle 2>/dev/null || true; sleep 2
+for p in $(lsblk -lnpo NAME "$DEV" | tail -n +2); do umount "$p" 2>/dev/null && echo "unmounted $p (auto-mounted)"; done
 echo "reading back..."
 # everything after the partition table (the first 34 sectors, which the backup move rewrites) must match the image
 skip=$((34 * 512))
@@ -34,5 +41,6 @@ if [ "$(tail -c +$((skip + 1)) "$IMG" | sha256sum | cut -d' ' -f1)" = \
 else
   echo "ERROR: the card does not match the image: write it again, or try another card"; exit 1
 fi
-sfdisk -q --verify "$DEV" && echo "partition table ok"
+sfdisk -q --lock=no --verify "$DEV" && echo "partition table ok"
+exec 9<&-
 sync; echo "done: put the card in the device and power it on"

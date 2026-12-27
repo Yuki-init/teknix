@@ -18,7 +18,8 @@
 # pac <pacman args>, list <file> (names in a package list), $R (the tree), $H (the user's home), $W (work dir).
 #
 # Left out on purpose: ROMs, BIOS, saves, Wi-Fi networks, Bluetooth pairings, ssh host keys (made at first boot).
-# Output: out/<board>/teknix-<board>-root.ext4 (+ .sha256, + .packages: the exact versions this build got).
+# Output: out/<board>/teknix-<board>-root.ext4 (+ .sha256, + .packages: the exact versions this build got), and
+#   teknix-<board>.version (YYYYMMDD; TEKNIX_VERSION overrides).
 #   BOOT_METHOD=uboot-extlinux boards also get out/<board>/teknix-<board>.img, the whole SD card: GPT, U-Boot (make
 #   <board>) at UBOOT_OFFSET_KB, the root partition from 16 MiB with the kernel family's Image, DTB and extlinux.conf.
 #   BOOT_METHOD=uboot-script: the same card with a FAT boot partition first (BOOT_MB, mounted at /boot): Image, every
@@ -121,6 +122,14 @@ echo "installing ${#PKGS[@]} packages from the repos (log: ${LOG#"$T"/})"
 # overwrite: libretro-core-info and libretro-pcsx-rearmed both ship an .info file
 pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"
 [ ${#LOCAL[@]} = 0 ] || pac -U --needed "${LOCAL[@]}"
+# the tarball also brings all of linux-firmware (GPU firmware for AMD, Intel, NVIDIA... ~800 MB): a board lists the
+# firmware its chips need (e.g. linux-firmware-realtek), or linux-firmware itself when it needs it all or is unknown.
+# What the lists name is marked explicit first, so removing linux-firmware with its dependencies keeps it.
+pac -D --asexplicit "${PKGS[@]}"
+if ! printf '%s\n' "${PKGS[@]}" | grep -qx linux-firmware && in_root pacman -Q linux-firmware >/dev/null 2>&1; then
+  pac -Rns linux-firmware
+  echo "linux-firmware removed: firmware from $(printf '%s\n' "${PKGS[@]}" | grep '^linux-firmware-' | tr '\n' ' ')"
+fi
 # the board, for the About box, teknix-update and the hooks below
 install -Dm644 "$BD/board.conf" "$R/etc/teknix/board.conf"
 # U-Boot boards: kernel, device tree and modules from out/kernel-<family>; extlinux.conf for U-Boot's boot scan
@@ -195,7 +204,7 @@ for l in "${LAYERS[@]}"; do [ -d "$l/overlay" ] && put "$l/overlay" "$R"; done
 # services every board runs; a layer enables its own in its configure hook
 # one at a time: given a list, systemctl enables none of it when one unit is missing
 for u in systemd-networkd systemd-resolved systemd-timesyncd sshd seatd iwd NetworkManager avahi-daemon bluetooth \
-  power-profiles-daemon teknix-powerkey; do
+  power-profiles-daemon teknix-powerkey teknix-boot-keys; do
   in_root systemctl enable "$u" >/dev/null 2>&1 || echo "not enabled: $u (not installed on this board)"
 done
 in_root systemctl disable greetd wpa_supplicant 2>/dev/null || true
@@ -224,6 +233,18 @@ as_alarm() { in_root runuser -u alarm -- env -i HOME=/home/alarm USER=alarm LOGN
 run_hooks user_setup
 # teknix-branding's hook ran when it was installed, before the board and the user existed: run it again
 [ -x "$R/usr/bin/teknix-rebrand" ] && { in_root teknix-rebrand >> "$LOG" 2>&1 || echo "teknix-rebrand: exit $?, see ${LOG#"$T"/}"; }
+
+# --- version: the build day (UTC), YYYYMMDD, or TEKNIX_VERSION. In os-release (IMAGE_VERSION) and in
+# out/<board>/teknix-<board>.version, which builder/release.sh names the release files after. btrfs boards keep their
+# system subvolume's own YYYYMMDD.HHMM version below (several builds a day can live side by side on one card).
+RV=${TEKNIX_VERSION:-$(date -u +%Y%m%d)}
+[[ $RV =~ ^[0-9]{8}(\.[0-9]+)?$ ]] || { echo "TEKNIX_VERSION=$RV: want YYYYMMDD"; exit 1; }
+echo "$RV" > "$OUT/teknix-$BOARD.version"
+if [ "${ROOT_FS:-ext4}" != btrfs ]; then
+  sed -i '/^IMAGE_\(ID\|VERSION\)=/d' "$R/usr/lib/os-release"
+  printf 'IMAGE_ID=teknix-%s\nIMAGE_VERSION=%s\n' "$BOARD" "$RV" >> "$R/usr/lib/os-release"
+fi
+echo "TekNix $RV for $BOARD"
 
 # --- made per device at first boot
 rm -f "$R"/etc/ssh/ssh_host_*; : > "$R/etc/machine-id"
@@ -260,6 +281,21 @@ if [ "${ROOT_FS:-ext4}" = btrfs ]; then
   echo "system version $V"; echo "$V" > "$OUT/teknix-$BOARD-root.version"
   [ "${KEEP_TREE:-0}" = 1 ] && echo "tree kept in ${S#"$T"/}" || rm -rf "$S"
   (cd "$OUT" && sha256sum "$(basename "$I")" | tee "$(basename "$I").sha256"); ls -la "$I"
+  # --- whole card, for boards whose hooks made a first FAT partition (rp4pro: RP4BOOT), as 37-write-card.sh lays it
+  # out: GPT, p1 the FAT partition (basic data, so Android and every computer show it), p2 the root (Linux type), which
+  # systemd-repart grows into the rest of the card at first start.
+  B=$W/card-boot-$BOARD.vfat
+  if [ -f "$B" ]; then
+    D=$OUT/teknix-$BOARD.img; rm -f "$D" "$D.sha256"
+    bootmb=$(( $(stat -c %s "$B") / 1048576 )); rootmb=$(( ($(stat -c %s "$I") + 1048575) / 1048576 ))
+    truncate -s $(( (1 + bootmb + rootmb + 1) * 1048576 )) "$D"
+    printf 'label: gpt\nstart=1MiB, size=%sMiB, type=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7, name=%s\nstart=%sMiB, size=%sMiB, type=0fc63daf-8483-4772-8e79-3d69d8477de4, name=%s\n' \
+      "$bootmb" "$CARD_BOOT_LABEL" $((1 + bootmb)) "$rootmb" "$ROOT_LABEL" | sfdisk -q "$D"
+    dd if="$B" of="$D" bs=1M seek=1 conv=notrunc status=none
+    dd if="$I" of="$D" bs=1M seek=$((1 + bootmb)) conv=notrunc status=none; rm -f "$B"
+    (cd "$OUT" && sha256sum "$(basename "$D")" | tee "$(basename "$D").sha256"); ls -la "$D"
+    echo "write it with: builder/write-card.sh $BOARD /dev/<card> (the root alone: $(basename "$I"))"
+  fi
   exit 0
 fi
 I=$OUT/teknix-$BOARD-root.ext4; rm -f "$I"; truncate -s "$IMAGE_SIZE" "$I"

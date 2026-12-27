@@ -1,0 +1,14 @@
+[Unit]
+Description=TekNix: ssh keys from the boot partition (authorized_keys)
+# the boot partitions are nofail mounts, which local-fs.target does not wait for
+After=local-fs.target boot.mount mnt-rp4boot.mount
+Before=sshd.service
+ConditionPathExists=|/boot/authorized_keys
+ConditionPathExists=|/mnt/rp4boot/authorized_keys
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-boot-keys
+
+[Install]
+WantedBy=multi-user.target

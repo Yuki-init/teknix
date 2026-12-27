@@ -1,0 +1,23 @@
+#!/bin/sh
+# Adds the ssh public keys from authorized_keys on the card's boot partition (a FAT partition any computer can
+# write: TEKNIX-BOOT on Anbernic H700s, RP4BOOT on the RP4 Pro) for root and alarm. sshd takes keys only, so this
+# is how a release image gets one without a rebuild. Keys already there are not added twice; the file stays (it
+# holds public keys only). Run at every start by teknix-boot-keys.service, before sshd.
+set -eu
+added=0
+for src in /boot/authorized_keys /mnt/rp4boot/authorized_keys; do
+	[ -f "$src" ] || continue
+	for home in /root /home/alarm; do
+		[ -d "$home" ] || continue
+		owner=$(stat -c %u:%g "$home")
+		install -d -m700 -o "${owner%:*}" -g "${owner#*:}" "$home/.ssh"
+		f=$home/.ssh/authorized_keys
+		[ -f "$f" ] || install -m600 -o "${owner%:*}" -g "${owner#*:}" /dev/null "$f"
+		# a Windows editor's CRLF, blank lines and comments left out; one key per line
+		tr -d '\r' < "$src" | grep -E '^(ssh-|ecdsa-|sk-)' | while IFS= read -r key; do
+			grep -qxF "$key" "$f" || { printf '%s\n' "$key" >> "$f"; echo "added a key from $src to $f"; }
+		done
+	done
+	added=1
+done
+[ $added = 1 ] || echo "no authorized_keys on the boot partition"
