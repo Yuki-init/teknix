@@ -1,0 +1,52 @@
+#!/usr/bin/python3 -I
+# Prints where a logical partition (vendor_a, ...) lies inside an Android "super" partition, read from its
+# LP metadata (system/core/fs_mgr/liblp, format 10.x): one line per extent, "<first sector> <sectors>",
+# in 512-byte sectors from the start of super. Opens super read-only and only reads its first metadata slot.
+# Usage: lp-extents <super device or image> <partition name>
+import struct, sys
+
+GEOMETRY_MAGIC, HEADER_MAGIC = 0x616C4467, 0x414C5030
+RESERVED = 4096          # LP_PARTITION_RESERVED_BYTES: geometry follows
+TARGET_LINEAR = 0        # LP_TARGET_TYPE_LINEAR (1 is ZERO)
+
+def die(msg):
+    print(f"lp-extents: {msg}", file=sys.stderr); sys.exit(1)
+
+if len(sys.argv) != 3:
+    die("usage: lp-extents <super> <partition>")
+path, want = sys.argv[1], sys.argv[2]
+with open(path, "rb") as f:
+    f.seek(RESERVED)
+    geo = f.read(4096)
+    magic, struct_size = struct.unpack_from("<II", geo, 0)
+    if magic != GEOMETRY_MAGIC:
+        die(f"{path}: no LP geometry (not an Android super partition)")
+    metadata_max_size, slot_count = struct.unpack_from("<II", geo, 40)
+    # reserved, primary geometry, backup geometry, then the primary metadata slots
+    f.seek(RESERVED + 2 * 4096)
+    head = f.read(256)
+    magic, major, minor, header_size = struct.unpack_from("<IHHI", head, 0)
+    if magic != HEADER_MAGIC or major != 10:
+        die(f"{path}: unknown LP metadata header (magic {magic:#x}, version {major}.{minor})")
+    tables_size, = struct.unpack_from("<I", head, 44)
+    # table descriptors after the header checksum, tables size and tables checksum: offset, count, entry size
+    parts, exts = struct.unpack_from("<III", head, 80), struct.unpack_from("<III", head, 92)
+    f.seek(RESERVED + 2 * 4096 + header_size)
+    tables = f.read(tables_size)
+
+for i in range(parts[1]):
+    e = parts[0] + i * parts[2]
+    name = tables[e:e + 36].split(b"\0", 1)[0].decode()
+    if name != want:
+        continue
+    attrs, first, count, group = struct.unpack_from("<IIII", tables, e + 36)
+    if count == 0:
+        die(f"{want} is empty in {path}")
+    for j in range(first, first + count):
+        x = exts[0] + j * exts[2]
+        sectors, ttype, data, source = struct.unpack_from("<QIQI", tables, x)
+        if ttype != TARGET_LINEAR or source != 0:
+            die(f"{want}: extent {j} is not a plain range of super (type {ttype}, block device {source})")
+        print(data, sectors)
+    sys.exit(0)
+die(f"no partition {want} in {path}")

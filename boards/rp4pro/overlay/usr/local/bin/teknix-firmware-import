@@ -1,0 +1,73 @@
+#!/bin/bash
+# Copies the RP4 Pro's Wi-Fi, Bluetooth and speaker-amp firmware from its own Android, which TekNix cannot ship:
+#   the MediaTek MT6635 firmware and the Awinic amp tuning (proprietary): Android's vendor_a, /firmware
+#   the Wi-Fi calibration and Bluetooth address (this device's own):    Android's nvdata, /APCFG/APRDEB/{WIFI,BT_Addr}
+# Reads only: UFS is loaded with the kernel's read-only lock on (checked), nothing is mounted (a mount can replay an
+# ext4 journal, which writes); the files come out with debugfs, read-only, through a read-only loop device. Then
+# the driver is unloaded again. A copy is kept in /var/lib/teknix/firmware, so a new system version takes the
+# files from there without touching UFS. Run at boot by teknix-firmware-import.service while they are missing.
+# Usage: teknix-firmware-import [--reboot]     (root; --reboot: reboot afterwards, so the drivers load the files)
+set -euo pipefail
+# TEKNIX_FW_DIR, TEKNIX_FW_CACHE: other folders, for testing
+FW=${TEKNIX_FW_DIR:-/usr/lib/firmware}; CACHE=${TEKNIX_FW_CACHE:-/var/lib/teknix/firmware}; ST=/sys/module/ufshcd_core/parameters/wp_state
+MT=(WIFI_RAM_CODE_soc3_0_1a_1.bin WMT_SOC.cfg conninfra.cfg BT_FW.cfg soc3_0_patch_wmmcu_1a_1_hdr.bin
+    soc3_0_ram_bt_1_1_hdr.bin soc3_0_ram_bt_1a_1_hdr.bin soc3_0_ram_mcu_1_1_hdr.bin soc3_0_ram_mcu_1a_1_hdr.bin
+    soc3_0_ram_mcu_e1_hdr.bin soc3_0_ram_wifi_1a_1_hdr.bin soc3_0_ram_wmmcu_1a_1_hdr.bin)
+NV=(WIFI BT_Addr)
+AMP=aw87xxx_acf.bin          # the mainline aw87390 driver asks for aw87390_acf.bin: same ACF format
+die() { echo "teknix-firmware-import: $*" >&2; exit 1; }
+say() { echo "teknix-firmware-import: $*"; }
+[ "$(id -u)" = 0 ] || die "run as root"
+
+# every file there and not empty
+complete() { local d=$1 f; for f in "${MT[@]}" "$AMP"; do [ -s "$d/$f" ] || return 1; done
+  for f in "${NV[@]}"; do [ -s "$d/mediatek/mt6893/$f" ] || return 1; done; }
+installed() { local f; for f in "${MT[@]}"; do [ -s "$FW/$f" ] || return 1; done; [ -s "$FW/aw87390_acf.bin" ] || return 1
+  for f in "${NV[@]}"; do [ -s "$FW/mediatek/mt6893/$f" ] || return 1; done; }
+put() {  # <from> : the firmware folder from a complete set
+  local d=$1 f; install -d -m755 "$FW/mediatek/mt6893"
+  for f in "${MT[@]}"; do install -m644 "$d/$f" "$FW/$f"; done
+  install -m644 "$d/$AMP" "$FW/aw87390_acf.bin"
+  for f in "${NV[@]}"; do install -m600 "$d/mediatek/mt6893/$f" "$FW/mediatek/mt6893/$f"; done; }
+
+if installed; then say "the firmware is installed already"; exit 0; fi
+
+if ! complete "$CACHE"; then
+  zgrep -q '^CONFIG_SCSI_UFS_RP4PRO_RO_LOCK=y' /proc/config.gz \
+    || die "this kernel ($(uname -r)) has no UFS read-only lock: not loading UFS"
+  findmnt -n -o SOURCE / | grep -q mmcblk || die "the root filesystem is not on the SD card"
+  T=$(mktemp -d); LOOP=
+  # unbinding powers the drive down; -r also takes the modules ufs_mediatek pulled in
+  unload() { [ -n "$LOOP" ] && losetup -d "$LOOP" 2>/dev/null; modprobe -r ufs_mediatek 2>/dev/null
+    modprobe -r phy_mtk_ufs ufshcd_core 2>/dev/null; rm -rf "$T"; }
+  trap unload EXIT
+  # /etc/modprobe.d/rp4pro-no-ufs.conf keeps everything else from loading it; the PHY first, or the host defers
+  modprobe --ignore-install phy_mtk_ufs && modprobe --ignore-install ufshcd_core \
+    && modprobe --ignore-install ufs_mediatek || die "could not load the UFS driver"
+  for i in $(seq 1 30); do grep -q '^pending' "$ST" 2>/dev/null || break; sleep 1; done
+  STATE=$(cat "$ST" 2>/dev/null || echo unknown)
+  [[ $STATE == locked* ]] || die "the UFS read-only lock is not on ($STATE): stopped"
+  udevadm settle -t 10 || true
+  part() { local p; p=$(blkid -t PARTLABEL="$1" -o device | grep -v mmcblk || true)
+    [ "$(echo "$p" | grep -c .)" = 1 ] || die "expected one UFS partition named $1, found: ${p:-none}"
+    readlink -f "/sys/class/block/$(basename "$p")" | grep -q ufs || die "$p is not on the UFS"; echo "$p"; }
+  SUPER=$(part super); NVDATA=$(part nvdata)
+  # vendor_a lies in super: one plain range of it (LP metadata)
+  EXT=$(/usr/lib/teknix/lp-extents "$SUPER" vendor_a) || die "could not find vendor_a in $SUPER"
+  [ "$(echo "$EXT" | wc -l)" = 1 ] || die "vendor_a is in more than one piece: not supported"
+  read -r START SECTORS <<<"$EXT"
+  LOOP=$(losetup -r -f --show -o $((START * 512)) --sizelimit $((SECTORS * 512)) "$SUPER")
+  mkdir -p "$T/fw/mediatek/mt6893"
+  for f in "${MT[@]}" "$AMP"; do debugfs -R "dump /firmware/$f $T/fw/$f" "$LOOP" 2>/dev/null || true; done
+  for f in "${NV[@]}"; do debugfs -R "dump /APCFG/APRDEB/$f $T/fw/mediatek/mt6893/$f" "$NVDATA" 2>/dev/null || true; done
+  losetup -d "$LOOP"; LOOP=
+  complete "$T/fw" || die "Android's partitions do not hold all the files (missing: $(cd "$T/fw" && for f in "${MT[@]}" "$AMP" "${NV[@]/#/mediatek/mt6893/}"; do [ -s "$f" ] || printf '%s ' "$f"; done))"
+  rm -rf "$CACHE.new"; install -d -m700 "$CACHE.new"; cp -a "$T/fw/." "$CACHE.new/"
+  chmod 600 "$CACHE.new/mediatek/mt6893/"*; rm -rf "$CACHE"; mv "$CACHE.new" "$CACHE"
+  say "copied $(( ${#MT[@]} + 1 + ${#NV[@]} )) files from Android (vendor_a, nvdata) to $CACHE"
+  unload; trap - EXIT
+fi
+
+put "$CACHE"; sync
+say "installed the Wi-Fi, Bluetooth and speaker firmware in $FW"
+if [ "${1:-}" = --reboot ]; then say "rebooting, so the drivers load it"; systemctl reboot --no-block; fi

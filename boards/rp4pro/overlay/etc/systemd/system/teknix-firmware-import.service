@@ -1,0 +1,14 @@
+[Unit]
+Description=TekNix: Wi-Fi, Bluetooth and speaker firmware from the RP4's Android (read-only)
+# while it is missing: the first start of an image without it, or of a new system version (then from /var's copy)
+ConditionPathExists=!/usr/lib/firmware/aw87390_acf.bin
+After=local-fs.target
+Before=NetworkManager.service bluetooth.service teknix-handheld.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-firmware-import --reboot
+TimeoutStartSec=3min
+
+[Install]
+WantedBy=multi-user.target

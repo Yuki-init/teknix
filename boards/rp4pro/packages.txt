@@ -3,6 +3,8 @@ dtc
 i2c-tools
 kexec-tools
 libgpiod
+# mtools: the image build makes the RP4BOOT partition with it (whole-card image)
+mtools
 
 # --- The rest of the first RP4 Pro card's explicit list, captured on 2026-12-20 (desktop and media libraries, tools,
 # all firmware). Was in base (to 2026-12-24), then in the desktop profile; here since 2026-12-25 so that switching the
