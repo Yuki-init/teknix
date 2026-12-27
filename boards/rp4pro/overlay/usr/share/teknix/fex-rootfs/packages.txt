@@ -1,0 +1,19 @@
+# FEX's x86-64 system (teknix-fex-rootfs), as rp4pro/build/laptop/40-make-fex-rootfs.sh made it on the laptop:
+# the libraries x86 programs and the FEX thunks expect. Arch Linux x86_64 package names, one or more a line.
+# base userland + Proton's launcher script (python)
+bash coreutils findutils grep sed gawk which file tar gzip xz zstd procps-ng util-linux python
+# C and C++ runtime, 64 and 32 bit (the laptop's tree also had gcc and the headers: those were for building the thunks)
+glibc lib32-glibc gcc-libs lib32-gcc-libs
+# graphics (the guest's GL/Vulkan libraries are replaced by the thunks at run time)
+vulkan-icd-loader lib32-vulkan-icd-loader libglvnd lib32-libglvnd mesa lib32-mesa
+libdrm lib32-libdrm wayland lib32-wayland libxshmfence lib32-libxshmfence
+libx11 lib32-libx11 libxext lib32-libxext libxrandr lib32-libxrandr libxi lib32-libxi
+libxcursor lib32-libxcursor libxinerama lib32-libxinerama libxcomposite lib32-libxcomposite
+libxrender lib32-libxrender libxfixes lib32-libxfixes libxxf86vm lib32-libxxf86vm
+libxkbcommon lib32-libxkbcommon
+# audio / input / fonts / crypto used by Wine
+alsa-lib lib32-alsa-lib libpulse lib32-libpulse sdl2-compat
+freetype2 lib32-freetype2 fontconfig lib32-fontconfig ttf-liberation
+gnutls lib32-gnutls dbus libunwind lib32-libunwind
+# diagnostics: vulkaninfo, vkcube, glxinfo, eglinfo (check that the thunks reach Valkyrie)
+vulkan-tools mesa-utils

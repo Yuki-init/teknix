@@ -107,6 +107,19 @@ If Android's partitions are missing or changed, the import stops and says which 
 
 The volume buttons work everywhere, with an on-screen level.
 
+## PC games (optional, images after 20261227)
+
+Tools > **Frontend & Desktop** > Optional components installs them on the device, over Wi-Fi (in desktop mode:
+TekNix Tools in the app launcher, or `teknix-component add <id>` as root in a terminal):
+- **FEX** (`fex`): x86 and x86-64 Linux programs, with GL and Vulkan passed to the RP4's own GPU driver. The device
+  makes FEX's x86 system itself (`/opt/fex-rootfs`, about 2 GB) from Arch Linux's x86_64 packages.
+- **Proton-GE** (`proton-ge`): Windows games, `proton-ge Game.exe` (about 2.1 GB).
+- **Heroic Games Launcher** (`heroic`): GOG, Epic Games and Amazon Games; installs Proton-GE with it. It is in desktop
+  mode's app launcher.
+
+Choosing an installed one offers a repair (install again) or Remove. Keep the device charging: the downloads take a
+while.
+
 ## Adding games
 
 Games go in `/home/alarm/ROMs`, one folder per system, with ES-DE's folder names (`snes`, `gba`, `n64`, `psp`, `nds`,

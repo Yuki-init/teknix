@@ -7,6 +7,9 @@
 teknix-tools.desktop
 teknix-handheld.desktop
 
+# the optional components' apps (teknix-component), shown once they are installed
+heroic.desktop
+
 # a terminal
 org.kde.konsole.desktop
 foot.desktop

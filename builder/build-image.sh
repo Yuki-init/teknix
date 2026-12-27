@@ -122,6 +122,17 @@ echo "installing ${#PKGS[@]} packages from the repos (log: ${LOG#"$T"/})"
 # overwrite: libretro-core-info and libretro-pcsx-rearmed both ship an .info file
 pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"
 [ ${#LOCAL[@]} = 0 ] || pac -U --needed "${LOCAL[@]}"
+# [teknix] (teknix-packages/repo.sh): TekNix's own builds for the device, above [omarchy] so they win; the optional
+# components (teknix-component) come from it. Set up only now, so the image itself is made from out/ alone.
+if [ -f "$T/keys/teknix-packages.asc" ]; then
+  cp "$T/keys/teknix-packages.asc" "$R/tmp/"; in_root pacman-key --add /tmp/teknix-packages.asc >/dev/null 2>&1
+  in_root pacman-key --lsign-key "$(cat "$T/keys/teknix-packages.fpr")" >/dev/null 2>&1 \
+    || { echo "could not trust the [teknix] key"; exit 1; }
+  grep -q '^\[teknix\]' "$R/etc/pacman.conf" || sed -i '0,/^\[omarchy\]/s//# TekNix'"'"'s own builds first (teknix-packages\/repo.sh)\n[teknix]\nServer = https:\/\/github.com\/Yuki-init\/teknix-packages\/releases\/download\/repo-aarch64\n\n[omarchy]/' "$R/etc/pacman.conf"
+  grep -q '^\[teknix\]' "$R/etc/pacman.conf" || { echo "[teknix] not in pacman.conf"; exit 1; }
+else
+  echo "no keys/teknix-packages.asc: no [teknix] repo in this image (optional components cannot install)"
+fi
 # the tarball also brings all of linux-firmware (GPU firmware for AMD, Intel, NVIDIA... ~800 MB): a board lists the
 # firmware its chips need (e.g. linux-firmware-realtek), or linux-firmware itself when it needs it all or is unknown.
 # What the lists name is marked explicit first, so removing linux-firmware with its dependencies keeps it.

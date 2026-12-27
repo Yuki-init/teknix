@@ -2,7 +2,8 @@
 # The kernel itself is not in the image: its Android boot image goes to boot_b by fastboot (the RP4 project's
 # 31-build-kernel.sh, 32-make-bootimg.sh). The image gets its modules and the Valkyrie GPU drivers, built in ../rp4build
 # (paths in board.conf); the Wi-Fi/BT/amp firmware comes from the device itself at first start (teknix-firmware-import).
-# PC games (FEX, Proton) are an optional feature: builder/feature.sh rp4pro pc-games add.
+# PC games (FEX, Proton-GE, Heroic) are optional components, installed on the device (teknix-component,
+# overlay/usr/share/teknix/components); from the laptop: builder/feature.sh rp4pro pc-games add.
 
 host_prepare() {
   # debug tools from tools/*.c, compiled on the host (needs libdrm's headers for the DRM ones)

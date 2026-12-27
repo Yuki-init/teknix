@@ -48,6 +48,20 @@ Our tree (7.4) already carries the four mainline DTs, so one tree could build al
   config; U-Boot boards: nothing beyond the files) -> mark the boot as pending; a failed boot falls back.
 - Omarchy migrations: listed, and only the ones on an approved list (desktop config) are run.
 - Replaces `rp4-update`.
+- Started 2026-12-27: `[teknix]` is the GitHub release `repo-aarch64` of teknix-packages (`repo.sh`, signed with the
+  key in `keys/`), for now only the optional components' packages (`repo.txt`). Images trust the key and list the repo
+  when `keys/teknix-packages.asc` exists.
+
+## Optional components (`teknix-component`)
+
+- `/usr/share/teknix/components/<id>.conf` (a board's or profile's overlay): name, packages, the components it needs,
+  size, a setup and a remove command. teknix-tools' Frontend & desktop page installs and removes them through
+  `teknix-component@<id>.service` / `teknix-component-remove@<id>.service` (polkit: user alarm).
+- Only the packages a component brought go again on remove; never TekNix's protected ones.
+- rp4pro: `fex` (fex-emu-rp4 + `teknix-fex-rootfs`, which makes /opt/fex-rootfs from Arch's x86_64 packages on the
+  device, with its own keyring), `proton-ge` (proton-ge-rp4), `heroic` (heroic-games-launcher-bin, needs proton-ge).
+- `builder/feature.sh` (from the laptop, over SSH) stays for development; its `pc-games` feature is the same software
+  with the laptop-built rootfs.
 
 ## Roadmap
 

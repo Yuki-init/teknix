@@ -288,3 +288,5 @@ yyjson
 zbar
 zeromq
 zimg
+# the root is btrfs (system subvolumes, docs/immutable.md): snapshots and checks on the device
+btrfs-progs

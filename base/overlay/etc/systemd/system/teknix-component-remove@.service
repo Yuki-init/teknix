@@ -1,0 +1,7 @@
+[Unit]
+Description=TekNix: remove the optional component %i (/usr/local/bin/teknix-component)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-component remove %i
+TimeoutStartSec=infinity

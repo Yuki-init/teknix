@@ -1,0 +1,103 @@
+#!/bin/bash
+# Optional components: extra software a board offers, installed and removed on the device (as root), from
+# teknix-tools ("Frontend & desktop") through teknix-component@<id>.service and teknix-component-remove@<id>.service.
+#   teknix-component list [--tsv]      the components, and which are installed
+#   teknix-component add <id>          installs it (and the components it needs first); again: repairs it
+#   teknix-component remove <id>       removes it, unless an installed component needs it
+# A component is /usr/share/teknix/components/<id>.conf (shell variables):
+#   NAME      shown in teknix-tools                ORDER    its place in the list (default 500)
+#   PACKAGES  pacman packages: the distribution's repos, and TekNix's own builds from the [teknix] repo
+#   NEEDS     ids of components to install first   SIZE     about how much room it takes, shown before installing
+#   SETUP     a command run (as root) after the packages are in, e.g. a download; again on a repair
+#   REMOVE    a command run before its packages go  NOTE     one line shown before installing
+# State: /var/lib/teknix/components/<id>.packages (the packages it brought, not ones the system already had: only
+# these go again on remove) and <id>.ok (installed and set up). Log: the journal and /var/log/teknix-component.log.
+set -uo pipefail
+DIR=/usr/share/teknix/components; STATE=/var/lib/teknix/components; LOG=/var/log/teknix-component.log
+die() { echo "STOP: $*"; exit 1; }
+say() { echo; echo "== $*"; }
+ids() { local f; for f in "$DIR"/*.conf; do [ -f "$f" ] && basename "$f" .conf; done; }
+# one variable of a component's file, in a subshell so components never see each other's settings
+get() { ( NAME=; ORDER=500; PACKAGES=; NEEDS=; SIZE=; SETUP=; REMOVE=; NOTE=; . "$DIR/$1.conf"; printf '%s' "${!2}" ); }
+valid() { [[ $1 =~ ^[a-z0-9-]+$ ]] && [ -f "$DIR/$1.conf" ]; }
+installed() { [ -f "$STATE/$1.ok" ]; }
+needed_by() { local c; for c in $(ids); do installed "$c" && [[ " $(get "$c" NEEDS) " == *" $1 "* ]] && echo "$c"; done; }
+
+case ${1:-} in
+list)
+  for c in $(ids); do
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(get "$c" ORDER)" "$c" "$(get "$c" NAME)" \
+      "$(installed "$c" && echo 1)" "$(get "$c" SIZE)" "$(get "$c" NEEDS)" "$(get "$c" NOTE)"
+  done | sort -n | cut -f2- | if [ "${2:-}" = --tsv ]; then cat; else
+    # (read would merge the empty fields: tabs are whitespace to it)
+    awk -F'\t' '{printf "%-12s %-10s %s%s%s\n", $1, ($3 ? "installed" : ""), $2, ($4 ? " (" $4 ")" : ""),
+                  ($5 ? ", needs " $5 : "")}'; fi
+  exit 0 ;;
+add|remove) ;;
+*) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
+ACT=$1; ID=${2:?usage: teknix-component $ACT <id>}
+[ "$(id -u)" = 0 ] || die "run as root"
+valid "$ID" || die "no component '$ID' (teknix-component list)"
+# the nested call for a needed component logs into the same file already
+[ -n "${TEKNIX_COMPONENT_NESTED:-}" ] || exec > >(tee -a "$LOG") 2>&1
+echo "== $(date '+%F %T') teknix-component $ACT $ID"
+[ -w / ] || die "this TekNix runs a read-only system: components need a writable one (docs/immutable.md)"
+mkdir -p "$STATE"
+export OMARCHY_ALLOW_DIRECT_PACMAN=1
+NAME=$(get "$ID" NAME)
+
+if [ "$ACT" = add ]; then
+  for n in $(get "$ID" NEEDS); do
+    valid "$n" || die "$NAME needs the component '$n', which this board does not have"
+    installed "$n" && continue
+    say "$NAME needs $(get "$n" NAME): installing that first"
+    TEKNIX_COMPONENT_NESTED=1 "$0" add "$n" || die "$(get "$n" NAME) did not install, so $NAME cannot"
+  done
+  read -ra P <<< "$(get "$ID" PACKAGES)"
+  if [ ${#P[@]} -gt 0 ]; then
+    # packages pacman does not know yet (the [teknix] repo's newer builds, or no repo data since the image was made):
+    # a full update first, never a partial one (pacman -Sy alone can break the system)
+    if ! pacman -Sp --needed "${P[@]}" >/dev/null 2>&1; then
+      say "pacman does not have all of: ${P[*]}. Updating the system first (as Update System does)"
+      /usr/local/bin/teknix-update || die "the update failed: see above"
+    fi
+    say "installing ${P[*]}"
+    for p in "${P[@]}"; do pacman -Q "$p" >/dev/null 2>&1 || echo "$p"; done >> "$STATE/$ID.packages"
+    sort -u -o "$STATE/$ID.packages" "$STATE/$ID.packages"
+    pacman -S --noconfirm --needed "${P[@]}" || die "pacman could not install them: see above"
+  else
+    touch "$STATE/$ID.packages"
+  fi
+  rm -f "$STATE/$ID.ok"
+  SETUP=$(get "$ID" SETUP)
+  if [ -n "$SETUP" ]; then
+    say "setting up $NAME"
+    bash -c "$SETUP" || die "the setup of $NAME failed: see above. Choose it again to retry (its packages stay)"
+  fi
+  touch "$STATE/$ID.ok"
+  say "$NAME is installed"
+  exit 0
+fi
+
+# remove
+[ -f "$STATE/$ID.packages" ] || [ -f "$STATE/$ID.ok" ] || { echo "$NAME is not installed: nothing to do"; exit 0; }
+by=$(needed_by "$ID" | tr '\n' ' ')
+[ -z "$by" ] || die "$NAME is needed by: $by- remove that first"
+REMOVE=$(get "$ID" REMOVE)
+if [ -n "$REMOVE" ]; then
+  say "removing what the setup of $NAME made"
+  bash -c "$REMOVE" || die "removing $NAME's files failed: see above"
+fi
+rm -f "$STATE/$ID.ok"
+# only what it brought and is still installed, never TekNix's own packages; -Rns also takes their dependencies that
+# nothing else needs
+PROT=/usr/share/teknix/protected-packages; [ -f "$PROT" ] || PROT=/dev/null
+mapfile -t P < <(grep -vxF -f "$PROT" "$STATE/$ID.packages" 2>/dev/null |
+                 while read -r p; do [ -n "$p" ] && pacman -Q "$p" >/dev/null 2>&1 && echo "$p"; done)
+if [ ${#P[@]} -gt 0 ]; then
+  say "removing ${P[*]}"
+  pacman -Rns --noconfirm "${P[@]}" || die "pacman could not remove them (another package needs one?): see above"
+fi
+rm -f "$STATE/$ID.packages"
+say "$NAME is removed"

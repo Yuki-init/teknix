@@ -1,0 +1,10 @@
+// "Frontend & desktop" (teknix-tools), optional components: user alarm may start teknix-component@<id>.service and
+// teknix-component-remove@<id>.service (install or remove a component a board offers) without a password.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "alarm" &&
+        /^teknix-component(-remove)?@[a-z0-9-]+\.service$/.test(action.lookup("unit") || "") &&
+        action.lookup("verb") == "start") {
+        return polkit.Result.YES;
+    }
+});

@@ -10,7 +10,8 @@ ES-DE's "swap buttons" setting (InputSwapButtons), so they work as they do in th
 Desktop mode: an ordinary window; mouse and keyboard work, and so does a controller while the window is active.
 
 Back ends, run as alarm: nmcli (NetworkManager, Wi-Fi through iwd), bluetoothctl (BlueZ), powerprofilesctl
-(power-profiles-daemon), systemctl (sshd, teknix-update.service). /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
+(power-profiles-daemon), systemctl (sshd, teknix-update.service,
+teknix-component@.service), teknix-component list. /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
 Started from ~/ROMs/tools/*.sh (ES-DE, Pegasus) and ~/.local/share/applications/teknix-*.desktop.
 """
 import fcntl, glob, os, re, shutil, struct, subprocess, sys, threading
@@ -719,6 +720,46 @@ class DesktopSwitch(Job):
         self.app.stack[-1].refresh()
 
 
+class ComponentJob(Job):
+    """Installs or removes an optional component (teknix-component, through its root services)."""
+
+    def __init__(self, app, cid, name, size, note, needs, remove=False):
+        super().__init__(app)
+        if remove:
+            self.title = f"Remove {name}"
+            self.unit = f"teknix-component-remove@{cid}.service"
+            self.intro = f"Removes {name} and what it installed."
+            self.start_label = f"Remove {name}"
+            self.busy = f"Removing {name}…"
+            self.ok_text = f"Done: {name} is removed."
+        else:
+            self.title = f"Install {name}"
+            self.unit = f"teknix-component@{cid}.service"
+            self.intro = (f"Installs {name}" + (f" ({size})" if size else "") + ". Needs Wi-Fi; keep the device charging."
+                          + (f"\nIt needs {needs}, which is installed first." if needs else "")
+                          + (f"\n{note}" if note else ""))
+            self.start_label = f"Install {name}"
+            self.busy = f"Installing {name}… this can take a long while."
+            self.ok_text = f"Done: {name} is installed."
+        self.fail_text = "It stopped: see above (or /var/log/teknix-component.log)."
+
+    def finished(self):
+        self.app.back()
+        self.app.stack[-1].refresh()
+
+
+def list_components():
+    """(id, name, installed, size, needs, note) of the optional components this board offers (teknix-component)."""
+    if not shutil.which("teknix-component") or not glob.glob("/usr/share/teknix/components/*.conf"):
+        return []
+    r = subprocess.run(["teknix-component", "list", "--tsv"], capture_output=True, text=True)
+    out = []
+    for line in r.stdout.splitlines():
+        f = (line.split("\t") + [""] * 6)[:6]
+        out.append((f[0], f[1], f[2] == "1", f[3], f[4], f[5]))
+    return out
+
+
 SESSION_CONF = os.path.expanduser("~/.config/teknix/session.conf")
 HIDDEN_TOOLS = os.path.expanduser("~/.local/share/teknix/hidden-tools")
 FRONTENDS = [("es-de", "ES-DE", "es-de"), ("teknix-pegasus", "Pegasus", "pegasus-fe"),
@@ -795,6 +836,11 @@ class Session(Page):
                 self.heading("Desktop (one at a time)")
                 for did, name, note in desktops:
                     self.button(("✓ " if did == cur else "   ") + name, self.pick_desktop, did, name, note)
+        comps = list_components()
+        if comps:
+            self.heading("Optional components")
+            for cid, name, have, size, needs, note in comps:
+                self.button(("✓ " if have else "   ") + name, self.pick_component, cid, sub="installed" if have else size)
         if self.changed:
             if HANDHELD:
                 self.heading("Apply")
@@ -812,6 +858,20 @@ class Session(Page):
             self.say("Switch desktops from handheld mode: the desktop you are using now would be removed."); return
         names = dict((d, n) for d, n, _ in list_desktops())
         self.app.push(DesktopSwitch(self.app, did, name, note, names.get(cur, cur)))
+
+    def pick_component(self, cid):
+        comps = {c[0]: c for c in list_components()}
+        if cid not in comps:
+            return
+        _, name, have, size, needs, note = comps[cid]
+        need_names = ", ".join(comps[n][1] for n in needs.split() if n in comps and not comps[n][2])
+        if not have:
+            self.app.push(ComponentJob(self.app, cid, name, size, note, need_names)); return
+        self.app.push(Choice(self.app, name, f"{name} is installed." + (f"\n{note}" if note else ""),
+                             [("Install again (repair)",
+                               lambda: self.app.push(ComponentJob(self.app, cid, name, size, note, ""))),
+                              ("Remove", lambda: self.app.push(ComponentJob(self.app, cid, name, size, note, "",
+                                                                            remove=True)))]))
 
     def set_frontend(self, value):
         conf_set("TEKNIX_FRONTEND", value)

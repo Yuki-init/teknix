@@ -1,0 +1,71 @@
+#!/bin/bash
+# FEX's x86-64 system, /opt/fex-rootfs (the RootFS in /usr/share/fex-emu/Config.json), made on the device from Arch
+# Linux's x86_64 packages: pacman downloads them (nothing is compiled) and checks them against Arch's keys.
+#   teknix-fex-rootfs install    makes it (again: a fresh one replaces the old once it is complete)
+#   teknix-fex-rootfs remove     deletes it, its download cache and its keyring
+# The "fex" component's setup (teknix-component); as root. What it does differently from a pacman on x86:
+#   - Arch's keys go into a keyring of their own (/var/lib/teknix/fex-rootfs/gnupg), from the archlinux-keyring
+#     package (installed with Arch Linux ARM's base); only this pacman, for this tree, uses that keyring.
+#   - The packages' install scripts and hooks are not run (they are x86 programs; FEX cannot run before its RootFS
+#     exists). The two that matter are done here: the library cache (ldconfig, run through FEX once the tree is in
+#     place) and the certificate bundle (this device's own, the same certificates).
+#   - No x86 GPU drivers: GL and Vulkan reach the RP4's own driver through FEX's thunks, so mesa's x86 Vulkan
+#     drivers are taken out, as on the laptop (rp4pro/build/laptop/40-make-fex-rootfs.sh).
+# Lists: /usr/share/teknix/fex-rootfs/packages.txt, pacman-x86.conf.
+set -uo pipefail
+ROOT=/opt/fex-rootfs; NEW=$ROOT.new; S=/usr/share/teknix/fex-rootfs; V=/var/lib/teknix/fex-rootfs
+G=$V/gnupg; CACHE=/var/cache/teknix/fex-rootfs; KR=/usr/share/pacman/keyrings
+die() { echo "STOP: $*"; rm -rf "$NEW"; exit 1; }
+say() { echo "-- $*"; }
+[ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
+
+case ${1:-} in
+remove)
+  rm -rf "$ROOT" "$NEW" "$CACHE" "$V"
+  say "removed $ROOT"; exit 0 ;;
+install) ;;
+*) sed -n '2,5s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
+
+command -v FEX >/dev/null || die "FEX is not installed (the fex-emu-rp4 package)"
+# room: the tree (~1.5 GB) and its downloads (~0.5 GB) at once, and some to spare
+free=$(df -Pk /opt | awk 'NR==2{print int($4/1048576)}')
+[ "$free" -ge 4 ] || die "only $free GB free on the system: FEX's x86 system needs about 4 GB while it is made"
+
+say "Arch Linux's keys, in a keyring of their own"
+# Arch Linux ARM's base package depends on archlinux-keyring, so its files are always here
+for f in archlinux.gpg archlinux-trusted archlinux-revoked; do
+  [ -s "$KR/$f" ] || die "no $KR/$f (the archlinux-keyring package)"
+done
+rm -rf "$G"; mkdir -p -m700 "$G"
+pacman-key --gpgdir "$G" --init >/dev/null 2>&1 || die "pacman-key --init failed"
+pacman-key --gpgdir "$G" --populate archlinux >/dev/null 2>&1 || die "pacman-key --populate archlinux failed"
+
+mapfile -t PKGS < <(sed 's/#.*//' "$S/packages.txt" | tr -s ' \t' '\n' | grep .)
+say "downloading and unpacking ${#PKGS[@]} x86_64 packages into $NEW (log: $V/pacman.log)"
+rm -rf "$NEW"; mkdir -p "$NEW/var/lib/pacman" "$CACHE"
+# no hooks (NoExtract in pacman-x86.conf) and no install scripts: both would be x86 programs, run in a chroot.
+# pacman still runs the tree's ldconfig after the transaction, which cannot start here: its "command failed to
+# execute correctly" is expected, and the cache is made through FEX below.
+pacman --noconfirm --needed --noscriptlet --config "$S/pacman-x86.conf" --root "$NEW" --dbpath "$NEW/var/lib/pacman" \
+  --cachedir "$CACHE" --gpgdir "$G" --logfile "$V/pacman.log" -Sy "${PKGS[@]}" || die "pacman failed: see above"
+rm -f "$NEW"/usr/share/vulkan/icd.d/*.json
+# the certificates (their hook makes this bundle from the ca-certificates package; this device's is the same list)
+install -Dm644 /etc/ca-certificates/extracted/tls-ca-bundle.pem "$NEW/etc/ca-certificates/extracted/tls-ca-bundle.pem"
+
+say "putting it in place"
+OLD=; [ -e "$ROOT" ] && { OLD=$ROOT.old; rm -rf "$OLD"; mv "$ROOT" "$OLD"; }
+mv "$NEW" "$ROOT" || { [ -n "$OLD" ] && mv "$OLD" "$ROOT"; die "could not move it to $ROOT"; }
+# the library cache, by the x86 ldconfig itself (FEX finds /etc/ld.so.conf and the libraries in the RootFS); 32-bit
+# programs need it for /usr/lib32
+if FEX /usr/bin/ldconfig -C "$ROOT/etc/ld.so.cache" 2>&1 | tail -3 && [ -s "$ROOT/etc/ld.so.cache" ]; then
+  say "library cache made"
+else
+  echo "warning: no library cache ($ROOT/etc/ld.so.cache): 32-bit x86 programs may not find their libraries"
+fi
+[ -z "$OLD" ] || rm -rf "$OLD"
+rm -rf "$CACHE"
+say "$(du -sh "$ROOT" | cut -f1) in $ROOT"
+# FEX itself, on an x86-64 program from the tree
+if out=$(FEX /usr/bin/uname -m 2>&1) && [ "$out" = x86_64 ]; then say "FEX runs x86-64 programs: uname -m says $out"
+else echo "warning: FEX /usr/bin/uname -m gave: $out"; fi

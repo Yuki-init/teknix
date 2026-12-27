@@ -1,0 +1,9 @@
+[Unit]
+Description=TekNix: install the optional component %i (/usr/local/bin/teknix-component)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-component add %i
+TimeoutStartSec=infinity
