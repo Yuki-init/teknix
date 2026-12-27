@@ -16,7 +16,8 @@ the git tag (`v20261227`). The images record it as `IMAGE_VERSION` in `/usr/lib/
    An image that has not started on its hardware is not released.
 3. `make release RELEASE="<board>..."` puts the release files in `out/release/<version>/`:
    `teknix-<board>-<version>.img.xz`, `.packages` (the exact package versions), the boot_b kernel for the RP4 Pro, and
-   `SHA256SUMS`. It first checks
+   `SHA256SUMS`. An `.img.xz` over GitHub's 2 GiB limit is split into `.part1`, `.part2`, ...; `SHA256SUMS` checks
+   the parts and the joined file. It first checks
    that each compressed image decompresses to the image that was built.
 4. Write `docs/releases/<version>.md` (the template is the last release's notes), and add it to the table above.
 5. Tag and publish:

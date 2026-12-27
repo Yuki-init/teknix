@@ -47,5 +47,16 @@ for b in "$@"; do
   cp "$O/teknix-$b-root.packages" "$R/$n.packages"
   [ -f "$O/teknix-$b-boot_b.img" ] && cp "$O/teknix-$b-boot_b.img" "$R/$n-boot_b.img"
 done
-(cd "$R" && sha256sum -- *.img.xz *.packages $(ls -- *-boot_b.img 2>/dev/null) > SHA256SUMS && cat SHA256SUMS)
+(cd "$R" && sha256sum -- *.img.xz *.packages $(ls -- *-boot_b.img 2>/dev/null) > SHA256SUMS)
+# GitHub takes at most 2 GiB per release file: a larger .img.xz goes up in parts (.part1, .part2, ...), which the
+# install guide joins (cat, or copy /b). SHA256SUMS checks the parts and the joined file.
+for x in "$R"/*.img.xz; do
+  [ "$(stat -c %s "$x")" -gt $((2000 * 1048576)) ] || continue
+  rm -f "$x".part*; split -b 1900M -d -a1 --numeric-suffixes=1 "$x" "$x.part"
+  [ "$(cat "$x".part* | sha256sum | cut -d' ' -f1)" = "$(sha256sum < "$x" | cut -d' ' -f1)" ] \
+    || { echo "$(basename "$x"): the parts do not join back to it"; exit 1; }
+  (cd "$R" && sha256sum -- "$(basename "$x")".part* >> SHA256SUMS); rm -f "$x"
+  echo "$(basename "$x"): over 2 GiB, split into $(ls "$x".part* | wc -l) parts"
+done
+cat "$R/SHA256SUMS"
 ls -la "$R"

@@ -3,7 +3,8 @@
 TekNix runs from the SD card, next to Android. Android stays on the internal storage, and you can go back to it at any
 time. Two files from the release do the work:
 
-- `teknix-rp4pro-<version>.img.xz`: the SD card, with the system and a small boot partition.
+- `teknix-rp4pro-<version>.img.xz`: the SD card, with the system and a small boot partition. It is over GitHub's
+  2 GiB limit for one file, so it comes in two parts, `.img.xz.part1` and `.img.xz.part2`, which you join first.
 - `teknix-rp4pro-<version>-boot_b.img`: the Linux kernel. It goes into the device's second boot slot, `boot_b`, which
   Android does not use. Android keeps slot a.
 
@@ -28,13 +29,17 @@ by fastboot.
 
 ## 1. Write the card
 
-1. Download the two files above and `SHA256SUMS` from the release.
-2. Optional: check them. In a terminal in the download folder, run `sha256sum -c --ignore-missing SHA256SUMS`
+1. Download `teknix-rp4pro-<version>.img.xz.part1`, `.part2`, `teknix-rp4pro-<version>-boot_b.img` and
+   `SHA256SUMS` from the release.
+2. Join the two parts into `teknix-rp4pro-<version>.img.xz`. In a terminal in the download folder:
+   - Linux or macOS: `cat teknix-rp4pro-<version>.img.xz.part1 teknix-rp4pro-<version>.img.xz.part2 > teknix-rp4pro-<version>.img.xz`
+   - Windows (Command Prompt): `copy /b teknix-rp4pro-<version>.img.xz.part1 + teknix-rp4pro-<version>.img.xz.part2 teknix-rp4pro-<version>.img.xz`
+3. Optional: check the files, the joined one too. Run `sha256sum -c --ignore-missing SHA256SUMS`
    (macOS: `shasum -a 256 -c --ignore-missing SHA256SUMS`).
-3. Write the `.img.xz` to the card with Etcher or Raspberry Pi Imager. On Linux you can also use
+4. Write the joined `.img.xz` to the card with Etcher or Raspberry Pi Imager. On Linux you can also use
    `xz -dc teknix-rp4pro-<version>.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress`, where `sdX` is your
    card: check it with `lsblk` first, because `dd` erases whatever disk you give it.
-4. Optional: put your SSH public key in a file called `authorized_keys` on the card's **RP4BOOT** drive. TekNix adds
+5. Optional: put your SSH public key in a file called `authorized_keys` on the card's **RP4BOOT** drive. TekNix adds
    it for the users `alarm` and `root` at its next start. Your computer may offer to format the card's second
    partition: say no, because that is the system.
 
@@ -112,7 +117,7 @@ downloaded artwork each time it starts.
 The system partition is btrfs, which Windows and macOS cannot open. Copy games over the network:
 
 1. **SSH key**: TekNix accepts SSH keys only, never passwords. Put your public key in `authorized_keys` on RP4BOOT
-   (step 1.4).
+   (step 1.5).
 2. **Address**: over Wi-Fi, Tools > Network shows it. Over a USB-C cable to the computer, it is `10.55.0.1`.
 3. **Copy** with any SFTP program as user `alarm` (WinSCP or FileZilla on Windows, `scp` or `rsync` elsewhere), for
    example `rsync -a snes/ alarm@10.55.0.1:ROMs/snes/`. For large copies, Wi-Fi is the steadier choice.
