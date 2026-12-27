@@ -31,6 +31,7 @@ caja-browser.desktop
 nemo.desktop
 pcmanfm-qt.desktop
 com.system76.CosmicFiles.desktop
+folio.desktop
 
 # the desktop's settings
 systemsettings.desktop
@@ -46,3 +47,4 @@ com.system76.CosmicSettings.desktop
 firefox.desktop
 chromium.desktop
 org.mozilla.firefox.desktop
+google-chrome.desktop

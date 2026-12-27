@@ -7,6 +7,8 @@ adwaita-icon-theme-legacy
 aquamarine
 bat
 bluetui
+# bt-agent: Omarchy starts it (bt-agent.service) for Bluetooth pairing prompts
+bluez-tools
 default-cursors
 eza
 fd
