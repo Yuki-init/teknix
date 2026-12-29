@@ -1,0 +1,4 @@
+# The RG DS's button and stick devices are merged by teknix-joypad (root) into "Anbernic RG DS Gamepad". Hide the
+# originals from everyone else, so games and ES-DE see one controller, not three.
+SUBSYSTEM=="input", KERNEL=="event*|js*", ATTRS{name}=="gpio-keys-control|adc-joystick", ENV{ID_INPUT_JOYSTICK}="", \
+  ENV{LIBINPUT_IGNORE_DEVICE}="1", TAG-="uaccess", GROUP="root", MODE="0600"

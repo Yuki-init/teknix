@@ -1,2 +1,2 @@
-# Wi-Fi chip not known yet (board.conf FIRMWARE TODO): all of linux-firmware until it is
-linux-firmware
+# RTL8821CS Wi-Fi/BT (rtw88)
+linux-firmware-realtek
