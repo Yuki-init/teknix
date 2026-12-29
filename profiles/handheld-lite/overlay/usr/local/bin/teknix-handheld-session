@@ -1,8 +1,12 @@
 #!/bin/sh
-# Handheld mode (lite): sway as a kiosk compositor on the built-in panel, running ES-DE fullscreen, as user alarm.
+# Handheld mode (lite): sway as a kiosk compositor on the built-in panel, running the frontend fullscreen, as user alarm.
 # Started by teknix-handheld.service on tty1. Log: /tmp/teknix-handheld.log. Sway config: /etc/teknix/sway-handheld.conf
+# The frontend: TEKNIX_FRONTEND, ES-DE unless teknix-tools > Frontend chose another (~/.config/teknix/session.conf).
 # A board can set environment in /etc/teknix/session.d/*.sh.
 for f in /etc/teknix/session.d/*.sh; do [ -r "$f" ] && . "$f"; done
-export LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=sway SDL_VIDEODRIVER=wayland TEKNIX_TOOLS_FULLSCREEN=1
+[ -r "$HOME/.config/teknix/session.conf" ] && . "$HOME/.config/teknix/session.conf"
+export TEKNIX_FRONTEND=${TEKNIX_FRONTEND:-es-de}
+# Qt 5 programs (Pegasus) default to X11, which this session does not have: Wayland (qt5-wayland)
+export LIBSEAT_BACKEND=seatd XDG_CURRENT_DESKTOP=sway SDL_VIDEODRIVER=wayland QT_QPA_PLATFORM=wayland TEKNIX_TOOLS_FULLSCREEN=1
 cd "$HOME"
 exec sway --unsupported-gpu -c /etc/teknix/sway-handheld.conf

@@ -5,6 +5,7 @@
 # From the libretro buildbot (image.sh): PS1 (pcsx_rearmed, the repo package clashes with libretro-core-info) and
 # Neo Geo Pocket (mednafen_ngp, not packaged).
 sway
+qt5-wayland                     # Pegasus (Qt 5) on sway; the session sets QT_QPA_PLATFORM=wayland
 retroarch
 retroarch-assets-ozone
 libretro-core-info

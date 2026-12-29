@@ -3,3 +3,13 @@
 freeimage           freeimage
 emulationstation-de es-de-rp4
 teknix-portmaster   teknix-portmaster
+# The other frontends, chosen in teknix-tools > Frontend (ES-DE stays the default)
+pegasus-frontend           pegasus-frontend
+pegasus-themes             pegasus-themes
+simplemenu                 simplemenu
+yukilaunch                 yukilaunch
+teknix-frontend-common     teknix-frontends
+teknix-frontend-pegasus    teknix-frontends
+teknix-frontend-simplemenu teknix-frontends
+teknix-frontend-retroarch  teknix-frontends
+teknix-frontend-yukilaunch teknix-frontends
