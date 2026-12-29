@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- A "Tools" system for the device scripts in ~/ROMs/tools (teknix-tools pages). The frontends read it with ES-DE's own
+     system list (teknix-frontend-common): SimpleMenu lists it under "apps and games". -->
+<systemList>
+    <system>
+        <name>tools</name>
+        <fullname>Tools</fullname>
+        <path>%ROMPATH%/tools</path>
+        <extension>.sh .SH</extension>
+        <command label="Run script">%EMULATOR_OS-SHELL% %ROM%</command>
+        <platform>pc</platform>
+        <theme>tools</theme>
+    </system>
+</systemList>

@@ -1,5 +1,6 @@
 #!/bin/bash
-# USB network to a computer over the device's USB-C port (USB device mode): a configfs NCM gadget, interface usb0.
+# USB network to a computer over the device's USB-C port (USB device mode): a configfs NCM gadget, interface usb0,
+# plus a serial port (ACM: ttyGS0 here, /dev/ttyACM0 on the computer) for a console where a board runs a getty on it.
 # The device is 10.55.0.1 and hands the computer an address (/etc/systemd/network/20-usb0.network): ssh alarm@10.55.0.1
 # Run by teknix-usbnet.service, which boards with a device-mode port enable. Not used on the RP4 Pro: its initramfs
 # makes the same link earlier in boot.
@@ -50,7 +51,9 @@ cable)
 stop)
   [ -d $G ] || exit 0
   echo "" > $G/UDC 2>/dev/null || true
-  rm -f $G/configs/c.1/ncm.usb0; rmdir $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/ncm.usb0 $G/strings/0x409 $G
+  rm -f $G/configs/c.1/ncm.usb0 $G/configs/c.1/acm.GS0
+  [ -d $G/functions/acm.GS0 ] && rmdir $G/functions/acm.GS0
+  rmdir $G/configs/c.1/strings/0x409 $G/configs/c.1 $G/functions/ncm.usb0 $G/strings/0x409 $G
   exit 0 ;;
 esac
 
@@ -67,10 +70,16 @@ echo "TekNix" > $G/strings/0x409/manufacturer
 . /etc/teknix/board.conf 2>/dev/null || true
 echo "${BOARD_NAME:-TekNix device}" > $G/strings/0x409/product
 echo "$h" > $G/strings/0x409/serialnumber
-echo "USB network" > $G/configs/c.1/strings/0x409/configuration
+echo "USB network + serial" > $G/configs/c.1/strings/0x409/configuration
 mac 02:54 > $G/functions/ncm.usb0/dev_addr
 mac 02:48 > $G/functions/ncm.usb0/host_addr
 [ -e $G/configs/c.1/ncm.usb0 ] || ln -s $G/functions/ncm.usb0 $G/configs/c.1/   # set up but unbound: restart is fine
+# serial console (ttyGS0); the network works without it
+if mkdir -p $G/functions/acm.GS0 2>/dev/null; then
+  [ -e $G/configs/c.1/acm.GS0 ] || ln -s $G/functions/acm.GS0 $G/configs/c.1/
+else
+  log "no USB serial function (usb_f_acm)"
+fi
 udc; echo "$U" > $G/UDC
-log "USB network on $U (usb0); $(cables)"
+log "USB network on $U (usb0)$([ -e $G/configs/c.1/acm.GS0 ] && echo ", serial ttyGS0"); $(cables)"
 trigger async
