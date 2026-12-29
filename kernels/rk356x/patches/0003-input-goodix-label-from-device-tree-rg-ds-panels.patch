@@ -1,0 +1,58 @@
+From: TekNix <teknix@localhost>
+Subject: [PATCH] Input: goodix - name the input device after a device tree label; label the RG DS panels
+
+The Anbernic RG DS has two GT911 touch panels, one per screen. Both report the name "Goodix Capacitive TouchScreen"
+and the same vendor, product and version, so a compositor cannot map each to its own screen (sway's identifier is
+vendor:product:name, and wlroots does not pass on libinput's WL_OUTPUT). When the node has a "label", append it to the
+name, and give the RG DS panels "top" (dsi1) and "bottom" (dsi0).
+
+---
+diff --git a/arch/arm64/boot/dts/rockchip/rk3568-anbernic-rg-ds.dts b/arch/arm64/boot/dts/rockchip/rk3568-anbernic-rg-ds.dts
+index b770bfd52..7598128cc 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3568-anbernic-rg-ds.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3568-anbernic-rg-ds.dts
+@@ -888,6 +888,7 @@ &i2c3 {
+ 
+ 	touch1: touchscreen@14 {
+ 		compatible = "goodix,gt911";
++		label = "top";
+ 		reg = <0x14>;
+ 		AVDD28-supply = <&vcc2v8_dvp>;
+ 		interrupt-parent = <&gpio0>;
+@@ -913,6 +914,7 @@ &i2c5 {
+ 
+ 	touch0: touchscreen@14 {
+ 		compatible = "goodix,gt911";
++		label = "bottom";
+ 		reg = <0x14>;
+ 		AVDD28-supply = <&vcc2v8_dvp>;
+ 		interrupt-parent = <&gpio0>;
+diff --git a/drivers/input/touchscreen/goodix.c b/drivers/input/touchscreen/goodix.c
+index 1c9e88e3c..1637f05a1 100644
+--- a/drivers/input/touchscreen/goodix.c
++++ b/drivers/input/touchscreen/goodix.c
+@@ -1131,6 +1131,7 @@ static int goodix_i2c_test(struct i2c_client *client)
+  */
+ static int goodix_configure_dev(struct goodix_ts_data *ts)
+ {
++	const char *label;
+ 	int error;
+ 	int i;
+ 
+@@ -1144,6 +1145,16 @@ static int goodix_configure_dev(struct goodix_ts_data *ts)
+ 	}
+ 
+ 	ts->input_dev->name = "Goodix Capacitive TouchScreen";
++	/*
++	 * A device with several Goodix panels (the Anbernic RG DS has two GT911s) gets the same name, vendor and product
++	 * for each; a "label" in the device tree tells them apart in userspace.
++	 */
++	if (!device_property_read_string(&ts->client->dev, "label", &label)) {
++		ts->input_dev->name = devm_kasprintf(&ts->client->dev, GFP_KERNEL,
++						     "Goodix Capacitive TouchScreen %s", label);
++		if (!ts->input_dev->name)
++			return -ENOMEM;
++	}
+ 	ts->input_dev->phys = "input/ts";
+ 	ts->input_dev->id.bustype = BUS_I2C;
+ 	ts->input_dev->id.vendor = 0x0416;
