@@ -106,7 +106,8 @@ do_mount() {
 	undo() { umount "$RUN/internal" 2>/dev/null || true; umount "$RUN/card" 2>/dev/null || true; }
 	mount -t ext4 -o noatime,nosuid,nodev "$dev" "$RUN/card" || { state "failed: the card cannot be written"; die "mount failed"; }
 	layers_ok "$RUN/card" || { undo; state "failed: the card's folders are missing"; die "no teknix-home folders"; }
-	mount --bind /home "$RUN/internal" || { undo; state "failed: /home"; die "bind failed"; }
+	# private: the overlay that goes over /home must not show up on this side of it too
+	mount --bind /home "$RUN/internal" && mount --make-private "$RUN/internal" || { undo; state "failed: /home"; die "bind failed"; }
 	# index, metacopy and redirect_dir off: only then may the internal /home change while the card is out
 	mount -t overlay -o "noatime,nosuid,nodev,index=off,metacopy=off,redirect_dir=off,lowerdir=$RUN/internal,upperdir=$RUN/card/teknix-home/upper,workdir=$RUN/card/teknix-home/work" \
 		teknix-home /home || { undo; state "failed: overlay"; die "overlay failed"; }
