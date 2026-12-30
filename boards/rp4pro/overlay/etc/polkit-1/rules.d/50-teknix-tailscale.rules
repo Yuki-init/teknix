@@ -1,0 +1,10 @@
+// "Tailscale" (teknix-tools): user alarm may turn Tailscale on and off without a password, with
+// teknix-tailscale@enable.service and teknix-tailscale@disable.service, and log out (teknix-tailscale-logout.service).
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.user == "alarm" &&
+        /^teknix-tailscale(@enable|@disable|-logout)\.service$/.test(action.lookup("unit") || "") &&
+        action.lookup("verb") == "start") {
+        return polkit.Result.YES;
+    }
+});

@@ -104,6 +104,8 @@ If Android's partitions are missing or changed, the import stops and says which 
 - **Wi-Fi** and **Bluetooth**: connect to networks and devices.
 - **Desktop Mode**: Hyprland (Omarchy). Its app launcher has **Handheld Mode** to come back.
 - **Reboot to Android**, **Update System**, **Network**, **Performance**.
+- **Tailscale**: reach this device, and your home network from it, wherever it is. Off until you turn it on; log in by
+  scanning a code with your phone. Exit nodes and subnet routes are on the same page.
 
 The volume buttons work everywhere, with an on-screen level.
 

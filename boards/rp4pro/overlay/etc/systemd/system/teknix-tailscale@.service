@@ -1,0 +1,6 @@
+[Unit]
+Description=TekNix: %i Tailscale, now and at every start (teknix-tools)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl %i --now tailscaled.service

@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
 
-  teknix-tools [wifi | bluetooth | network | power | session | update | themes | android]     (no page: the tools menu)
+  teknix-tools [wifi | bluetooth | network | tailscale | power | session | update | themes | android]     (no page: the tools menu)
 
 Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
 from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
@@ -10,11 +10,12 @@ ES-DE's "swap buttons" setting (InputSwapButtons), so they work as they do in th
 Desktop mode: an ordinary window; mouse and keyboard work, and so does a controller while the window is active.
 
 Back ends, run as alarm: nmcli (NetworkManager, Wi-Fi through iwd), bluetoothctl (BlueZ), powerprofilesctl
-(power-profiles-daemon), systemctl (sshd, teknix-update.service,
-teknix-component@.service), teknix-component list. /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
+(power-profiles-daemon), tailscale (alarm is its operator), systemctl (sshd, teknix-update.service,
+teknix-component@.service, teknix-tailscale@.service,
+teknix-tailscale-logout.service), teknix-component list. /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
 Started from ~/ROMs/tools/*.sh (ES-DE, Pegasus) and ~/.local/share/applications/teknix-*.desktop.
 """
-import fcntl, glob, os, re, shutil, struct, subprocess, sys, threading
+import base64, fcntl, glob, json, os, re, shutil, struct, subprocess, sys, threading
 
 HANDHELD = os.environ.get("XDG_CURRENT_DESKTOP", "").lower() == "gamescope" or "GAMESCOPE_WAYLAND_DISPLAY" in os.environ \
     or os.environ.get("TEKNIX_TOOLS_FULLSCREEN") == "1"
@@ -604,6 +605,214 @@ echo "kernel=$(uname -r)"
             lambda rc, out, err: (self.refresh(), self.say("" if rc == 0 else "Failed: " + first_line(err))))
 
 
+class Tailscale(Page):
+    """Boards with the tailscale package. teknix-tailscale@enable/@disable.service turn tailscaled on and off (root, by
+    polkit); the rest is the tailscale command, run as alarm (its operator: tailscaled.service.d/10-teknix.conf)."""
+    title = "Tailscale"
+    BUSY = ("NoState", "Starting")
+
+    def hint(self):
+        return "A: choose    X: refresh    B: back"
+
+    def action(self, act):
+        if act == "x":
+            self.refresh(); return True
+        return False
+
+    def refresh(self, msg=None, tries=10):
+        """Reads the state; while tailscaled is starting, again every second (tries times)."""
+        def status(rc, out, err):
+            try:
+                st = json.loads(out)
+            except ValueError:
+                self.draw_off(msg if msg is not None else "Tailscale is off."); return
+            run(["tailscale", "debug", "prefs"], lambda _rc, o, _e: self.draw(st, o, msg))
+            if st.get("BackendState") in self.BUSY and tries > 0:
+                GLib.timeout_add(1000, lambda: (self.app.stack[-1] is self and self.refresh(msg, tries - 1), False)[1])
+        if msg is None and self.rows.get_first_child() is None:
+            self.say("Reading…")
+        run(["tailscale", "status", "--json"], status, timeout=15)
+
+    @staticmethod
+    def name(node):
+        return (node.get("DNSName") or "").split(".")[0] or node.get("HostName") or "?"
+
+    @staticmethod
+    def addr(node):
+        return (node.get("TailscaleIPs") or ["–"])[0]
+
+    def draw_off(self, msg):
+        self.clear()
+        self.say(msg)
+        self.button("Turn Tailscale on", self.service, True)
+        self.note("Tailscale connects this device to your other devices and your home network, wherever it is. "
+                  "Once on, it also starts with the device.")
+        self.focus_first()
+
+    def draw(self, st, prefs, msg):
+        state = st.get("BackendState")
+        try:
+            prefs = json.loads(prefs)
+        except ValueError:
+            prefs = {}
+        peers = sorted((st.get("Peer") or {}).values(), key=lambda n: self.name(n).lower())
+        exits = [n for n in peers if n.get("ExitNodeOption")]
+        cur = next((n for n in exits if n.get("ExitNode")), None)
+        me = st.get("Self") or {}
+        self.clear()
+        if state == "Running":
+            text = f"Connected as {self.name(me)}, {self.addr(me)}"
+        else:
+            text = {"Stopped": "Disconnected.", "NeedsLogin": "Not logged in.",
+                    "NeedsMachineAuth": "Waiting for approval: approve this device in Tailscale's admin console.",
+                    }.get(state, "Starting…")
+        self.say(text if msg is None else f"{msg}\n{text}")
+        if state == "NeedsLogin":
+            self.button("Log in", self.login)
+        elif state == "Running":
+            self.button("Disconnect", self.cmd, ["down"], "")
+            self.button("Exit node", self.pick_exit, exits, bool(prefs.get("ExitNodeID") or prefs.get("ExitNodeIP")),
+                        sub="off" if not (prefs.get("ExitNodeID") or prefs.get("ExitNodeIP")) else
+                        self.name(cur) + ("" if cur.get("Online") else " (offline: no internet)") if cur else "not available")
+            on = bool(prefs.get("RouteAll"))
+            self.button("Reach other networks (subnet routes)", self.cmd,
+                        ["set", f"--accept-routes={'false' if on else 'true'}"], "", sub="on" if on else "off")
+        elif state == "Stopped":
+            self.button("Connect", self.cmd, ["up"], "")
+        else:
+            self.button("Refresh", self.refresh)
+        if state in ("Running", "Stopped"):
+            self.button("Log out", self.logout)
+        self.button("Turn Tailscale off", self.service, False)
+        for h in st.get("Health") or [] if state == "Running" else []:
+            self.note("! " + h)
+        if state == "Running":
+            online = [n for n in peers if n.get("Online")]
+            self.heading(f"Online devices ({len(online)} of {len(peers)})")
+            for n in online:
+                routes = [r for r in n.get("PrimaryRoutes") or []]
+                self.note(f"{self.name(n)}   {self.addr(n)}" + (f"   network {', '.join(routes)}" if routes else ""))
+        self.focus_first()
+
+    def cmd(self, args, ok_text):
+        self.say("Working…")
+        run(["tailscale"] + args,
+            lambda rc, out, err: self.refresh((ok_text or None) if rc == 0 else "Failed: " + first_line(err)), timeout=45)
+
+    def service(self, on):
+        self.say("Turning Tailscale on…" if on else "Turning Tailscale off…")
+        run(["systemctl", "start", f"teknix-tailscale@{'enable' if on else 'disable'}.service"],
+            lambda rc, out, err: self.refresh(None if rc == 0 else "Failed: " + first_line(err)),
+            timeout=150)   # tailscaled can take its whole stop timeout
+
+    def pick_exit(self, exits, active):
+        acts = [(("✓ " if n.get("ExitNode") else "") + self.name(n) + ("" if n.get("Online") else " (offline)"),
+                 lambda n=n: self.cmd(["set", f"--exit-node={self.addr(n)}"], "")) for n in exits]
+        if active:
+            acts.append(("Turn the exit node off", lambda: self.cmd(["set", "--exit-node="], "")))
+        self.app.push(Choice(self.app, "Exit node", "All internet traffic goes through the device you choose."
+                             if exits else "No device in your Tailscale network offers an exit node.", acts))
+
+    def login(self):
+        self.app.push(TailscaleLogin(self.app))
+
+    def logout(self):
+        self.app.push(Choice(self.app, "Log out", "This device leaves your Tailscale network until you log in again.",
+                             [("Log out", self.do_logout)]))
+
+    def do_logout(self):   # as root: logging out can drop the operator with the other settings, and it sets it again
+        self.say("Logging out…")
+        run(["systemctl", "start", "teknix-tailscale-logout.service"],
+            lambda rc, out, err: self.refresh(None if rc == 0 else "Failed: " + first_line(err)))
+
+
+class TailscaleLogin(Page):
+    """tailscale up --json prints the login address with a QR code for it, then waits until someone has logged in."""
+    title = "Log in to Tailscale"
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.proc = None
+
+    def hint(self):
+        return "B: cancel"
+
+    def refresh(self):
+        if self.proc:
+            return
+        self.say("Asking Tailscale for a login address…")
+        self.button("Cancel", self.cancel)
+        self.focus_first()
+        self.text = ""; self.err = ""
+        user = GLib.get_user_name()
+        self.proc = subprocess.Popen(["tailscale", "up", "--json", "--accept-routes", f"--operator={user}", "--timeout=10m"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        threading.Thread(target=self.follow, args=(self.proc,), daemon=True).start()
+
+    def follow(self, proc):
+        """In a thread: each JSON object as it comes, then the exit code. stderr is short, so reading it last is fine."""
+        dec, buf = json.JSONDecoder(), ""
+        for line in proc.stdout:
+            buf += line
+            try:
+                obj, end = dec.raw_decode(buf.lstrip())
+            except ValueError:
+                continue
+            buf = buf.lstrip()[end:]
+            GLib.idle_add(lambda o=obj: (self.got(proc, o), False)[1])
+        err = proc.stderr.read(); rc = proc.wait()
+        GLib.idle_add(lambda: (self.ended(proc, rc, err), False)[1])
+
+    def got(self, proc, obj):
+        if proc is not self.proc:
+            return
+        if obj.get("Error"):
+            self.err = obj["Error"]
+        url = obj.get("AuthURL")
+        if not url:
+            return
+        self.clear()
+        self.say("Scan this with your phone, or open the address on any device, and log in. "
+                 "This page closes by itself.")
+        qr = obj.get("QR") or ""
+        if qr.startswith("data:image/png;base64,"):
+            try:
+                tex = Gdk.Texture.new_from_bytes(GLib.Bytes.new(base64.b64decode(qr.split(",", 1)[1])))
+                size = 420 if HANDHELD else 280
+                self.rows.append(Gtk.Picture(paintable=tex, width_request=size, height_request=size,
+                                             halign=Gtk.Align.START, can_shrink=True))
+            except (GLib.Error, ValueError):
+                pass
+        self.rows.append(Gtk.Label(label=url, xalign=0, wrap=True, wrap_mode=2, selectable=not HANDHELD))
+        self.button("Cancel", self.cancel).grab_focus()
+
+    def ended(self, proc, rc, err):
+        if proc is not self.proc:
+            return
+        if rc == 0:
+            self.proc = None
+            if self.app.stack[-1] is self:
+                self.app.back()
+            return
+        self.clear()
+        self.say("Could not log in: " + (self.err or first_line(err) or f"tailscale up ended with {rc}"))
+        self.button("Back", self.cancel).grab_focus()
+
+    def stop(self):
+        proc, self.proc = self.proc, None
+        if proc and proc.poll() is None:
+            proc.terminate()
+
+    def cancel(self):
+        self.stop()
+        self.app.back()
+
+    def action(self, act):
+        if act == "back":
+            self.stop()
+        return False
+
+
 class Power(Page):
     title = "Performance"
     NAMES = {"performance": "Performance (fastest, most battery)", "balanced": "Balanced",
@@ -979,6 +1188,10 @@ PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Powe
          "update": Update}
 if shutil.which("teknix-simplemenu-themes") and os.path.exists("/usr/lib/simplemenu/simplemenu"):
     PAGES["themes"] = Themes
+if shutil.which("tailscale") and os.path.exists("/etc/systemd/system/teknix-tailscale@.service"):
+    # after Network info
+    PAGES = {k: c for key, cls in PAGES.items()
+             for k, c in ([(key, cls), ("tailscale", Tailscale)] if key == "network" else [(key, cls)])}
 if os.path.exists("/usr/local/bin/teknix-reboot-android"):   # boards that can switch to Android (RP4 Pro, kernel m10)
     PAGES["android"] = Android
 

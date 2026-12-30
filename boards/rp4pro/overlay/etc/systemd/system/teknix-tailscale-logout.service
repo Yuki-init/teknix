@@ -1,0 +1,7 @@
+[Unit]
+Description=TekNix: log out of Tailscale (teknix-tools), keeping alarm as its operator
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/tailscale logout
+ExecStart=/usr/bin/tailscale set --operator=alarm
