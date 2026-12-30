@@ -1,0 +1,7 @@
+[Unit]
+Description=TekNix: home card, %i (/usr/local/bin/teknix-home-card)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/teknix-home-card request %i
+TimeoutStartSec=30min

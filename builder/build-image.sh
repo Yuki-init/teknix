@@ -215,7 +215,7 @@ for l in "${LAYERS[@]}"; do [ -d "$l/overlay" ] && put "$l/overlay" "$R"; done
 # services every board runs; a layer enables its own in its configure hook
 # one at a time: given a list, systemctl enables none of it when one unit is missing
 for u in systemd-networkd systemd-resolved systemd-timesyncd sshd seatd iwd NetworkManager avahi-daemon bluetooth \
-  power-profiles-daemon teknix-powerkey teknix-boot-keys; do
+  power-profiles-daemon teknix-powerkey teknix-boot-keys teknix-home-card; do
   in_root systemctl enable "$u" >/dev/null 2>&1 || echo "not enabled: $u (not installed on this board)"
 done
 in_root systemctl disable greetd wpa_supplicant 2>/dev/null || true

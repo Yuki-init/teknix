@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
 
-  teknix-tools [wifi | bluetooth | network | tailscale | power | session | update | themes | android]     (no page: the tools menu)
+  teknix-tools [wifi | bluetooth | network | tailscale | power | session | update | card | themes | android]     (no page: the tools menu)
 
 Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
 from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
@@ -12,7 +12,7 @@ Desktop mode: an ordinary window; mouse and keyboard work, and so does a control
 Back ends, run as alarm: nmcli (NetworkManager, Wi-Fi through iwd), bluetoothctl (BlueZ), powerprofilesctl
 (power-profiles-daemon), tailscale (alarm is its operator), systemctl (sshd, teknix-update.service,
 teknix-component@.service, teknix-tailscale@.service,
-teknix-tailscale-logout.service), teknix-component list. /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
+teknix-tailscale-logout.service, teknix-home-card@.service), teknix-component list, teknix-home-card status. /etc/polkit-1/rules.d/50-teknix-*.rules allow them.
 Started from ~/ROMs/tools/*.sh (ES-DE, Pegasus) and ~/.local/share/applications/teknix-*.desktop.
 """
 import base64, fcntl, glob, json, os, re, shutil, struct, subprocess, sys, threading
@@ -1159,6 +1159,95 @@ class Themes(Page):
         run([self.TOOL] + args, done, timeout=900)
 
 
+class CardJob(Job):
+    """Prepares or chooses a second SD card, or leaves it out (teknix-home-card, through its root service)."""
+
+    def __init__(self, app, request, title, intro, start_label):
+        super().__init__(app)
+        self.title = title
+        self.unit = f"teknix-home-card@{request}.service"
+        self.intro = intro
+        self.start_label = start_label
+        self.busy = "Working… do not take the card out."
+        self.ok_text = "Done. Restart the device for it to take effect."
+        self.fail_text = "It did not work: see above. Nothing changes at the next start."
+
+    def refresh(self):
+        super().refresh()
+        if not self.started:   # on Cancel, once the page is on screen: an accidental A must not erase a card
+            GLib.idle_add(lambda: (self.rows.get_last_child().grab_focus(), False)[1])
+
+    def done(self, rc, out, err):
+        super().done(rc, out, err)
+        if rc == 0:
+            GLib.timeout_add(1300, lambda: (self.button("Restart now", lambda: run(["systemctl", "reboot"])), False)[1])
+
+    def finished(self):
+        self.app.back()
+
+
+class Card(Page):
+    title = "SD card for games and saves"
+
+    def refresh(self):
+        self.clear()
+        self.say("Looking for a card…")
+        run(["teknix-home-card", "status"], self.loaded, timeout=20)
+
+    def loaded(self, rc, out, err):
+        self.clear()
+        if rc != 0:
+            self.say("Could not look for cards:\n" + first_line(err))
+            self.button("Back", self.app.back)
+            return self.focus_first()
+        info = {}; cards = []
+        for line in out.splitlines():
+            key, _, rest = line.partition(" ")
+            if key == "card":
+                cards.append((rest.split(" ", 5) + [""])[:6])
+            else:
+                info[key] = rest
+        state, chosen = info.get("state", "off"), info.get("chosen", "")
+        gb = lambda n: f"{int(n) / 1e9:.0f} GB"
+        if state == "on":
+            free, size = info.get("free", "0 0").split()
+            self.say(f"The card is part of your home folder: {gb(free)} of {gb(size)} free. New games, saves and settings "
+                     "go to it. Turn the device off before you take it out.")
+            if not chosen:
+                self.note("It is left out from the next start.")
+        elif chosen and state.startswith("failed"):
+            self.say("The card was left out at this start (" + state.partition(": ")[2] + "). Your files on it are not shown.")
+        elif chosen and state == "missing":
+            self.say("Your card was not in the slot at this start. Turn the device off, put it in and start again.")
+        elif chosen:
+            self.say("The card joins your home folder at the next start.")
+        else:
+            self.say("A second SD card can add its space to your home folder. The games already on the device stay visible, "
+                     "and everything new goes to the card.")
+        for disk, cid, size, kind, uuid, what in cards:
+            if uuid == chosen and kind == "home":
+                continue
+            self.heading(f"Card in the slot, {gb(size)}")
+            if kind == "home":
+                self.button("Use this card", self.job, f"use-{disk}-{cid}", "Use this card",
+                            "This card was set up on TekNix before. Its games, saves and settings join this device's, and "
+                            "where both have the same file, the card's is used.", "Use it")
+            self.button("Erase and use this card", self.job, f"prepare-{disk}-{cid}", "Erase the card?",
+                        f"EVERYTHING on this {gb(size)} card is deleted" + (f" (it has: {what})" if what else " (it looks empty)")
+                        + ". It gets a Linux filesystem, which Windows and macOS cannot open.", "Erase the card")
+        if chosen:
+            self.button("Stop using the card", self.job, "stop", "Stop using the card",
+                        "From the next start the device uses only its own storage. Games, saves and settings from the time "
+                        "with the card stay on the card, and are back when you use it again.", "Stop using it")
+        elif not cards and state != "on":
+            self.note("There is no second card in the device. Turn it off, put one in and start again.")
+        self.button("Back", self.app.back)
+        self.focus_first()
+
+    def job(self, *args):
+        self.app.push(CardJob(self.app, *args))
+
+
 class Android(Page):
     title = "Reboot to Android"
 
@@ -1186,6 +1275,8 @@ class Android(Page):
 
 PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Power, "session": Session,
          "update": Update}
+if shutil.which("teknix-home-card"):
+    PAGES["card"] = Card
 if shutil.which("teknix-simplemenu-themes") and os.path.exists("/usr/lib/simplemenu/simplemenu"):
     PAGES["themes"] = Themes
 if shutil.which("tailscale") and os.path.exists("/etc/systemd/system/teknix-tailscale@.service"):

@@ -1,0 +1,19 @@
+[Unit]
+Description=TekNix: the second SD card as an overlay on /home
+Documentation=file:///usr/local/bin/teknix-home-card
+DefaultDependencies=no
+ConditionPathExists=/var/lib/teknix/home-card
+RequiresMountsFor=/home /var/lib/teknix
+After=systemd-remount-fs.service systemd-udevd.service systemd-modules-load.service
+Before=local-fs.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/teknix-home-card mount
+# a large card's check after a sudden power-off
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=local-fs.target

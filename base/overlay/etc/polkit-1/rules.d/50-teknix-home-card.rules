@@ -1,0 +1,9 @@
+// teknix-tools (SD card): alarm may prepare, choose or leave out the second SD card. teknix-home-card itself refuses
+// the card the system runs from, and any card other than the one that was shown.
+polkit.addRule(function (action, subject) {
+    if (subject.user == "alarm" && action.id == "org.freedesktop.systemd1.manage-units" &&
+        /^teknix-home-card@(stop|(prepare|use)-mmcblk[0-9]+-[0-9a-f]{32})\.service$/.test(action.lookup("unit")) &&
+        action.lookup("verb") == "start") {
+        return polkit.Result.YES;
+    }
+});

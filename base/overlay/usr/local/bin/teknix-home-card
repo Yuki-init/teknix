@@ -1,0 +1,140 @@
+#!/bin/bash
+# teknix-home-card: a second SD card as an overlay on /home, for devices with a second card slot or with TekNix on
+# their internal storage. Everything in the internal /home stays visible; whatever is added or changed goes to the card.
+#   status                  what is in use and which cards there are (any user; the Tools page reads it)
+#   prepare <disk> <cid>    ERASES the card, makes it a home card and chooses it   (e.g. mmcblk1; cid: /sys/block/<disk>/device/cid)
+#   use <disk> <cid>        chooses a card that is a home card already, with what is on it
+#   stop                    back to the internal /home alone; the card keeps its files
+#   mount                   at start, before anything uses /home (teknix-home-card.service)
+# A choice takes effect at the next start: /home is busy while the system runs. One card is chosen, by its
+# filesystem's id (/var/lib/teknix/home-card), so another device's or a stranger's card is never put over /home.
+# Without the card, or if it fails its check, the system starts with the internal /home.
+# The card: one ext4 partition, label teknix-home, with teknix-home/{format,upper,work}. It is not FAT or exFAT
+# because overlayfs has to store owners, permissions and deletions on it.
+set -euo pipefail
+CHOICE=/var/lib/teknix/home-card
+RUN=/run/teknix/home          # root only: card/ (the filesystem), internal/ (/home without the card)
+STATE=/run/teknix/home-card.state
+LABEL=teknix-home
+die() { echo "$*" >&2; exit 1; }
+root() { [ "$(id -u)" = 0 ] || die "run this as root"; }
+
+chosen() { [ ! -f "$CHOICE" ] || sed -n 's/^UUID=\([0-9a-f-]\{36\}\)$/\1/p' "$CHOICE" | head -1; }
+
+# SD cards the system does not run from: not eMMC (it may hold another system), nothing with a mounted partition
+# except the home card itself.
+cards() {
+	local s d mounts
+	for s in /sys/block/mmcblk*; do
+		d=${s##*/}
+		case $d in *boot* | *rpmb*) continue ;; esac
+		[ "$(cat "$s/device/type" 2>/dev/null)" = SD ] || continue
+		mounts=$(lsblk -nro MOUNTPOINTS "/dev/$d" | sed 's/\\x0a/\n/g' | grep -v "^$RUN/card\$" | grep -c . || true)
+		[ "$mounts" = 0 ] || continue
+		echo "$d"
+	done
+}
+
+# the partition of a home card on this disk, and its filesystem id
+home_part() { lsblk -nrpo NAME,TYPE,FSTYPE,LABEL,UUID "/dev/$1" | awk -v l="$LABEL" '$2 == "part" && $3 == "ext4" && $4 == l {print $1, $5; exit}'; }
+
+check_card() { # disk cid: the very card that was shown when the user confirmed
+	[[ ${1:-} =~ ^mmcblk[0-9]+$ ]] && [[ ${2:-} =~ ^[0-9a-f]{32}$ ]] || die "usage: teknix-home-card prepare|use <disk> <cid>"
+	cards | grep -qx "$1" || die "$1 is not a second SD card, or it is in use"
+	[ "$(cat "/sys/block/$1/device/cid")" = "$2" ] || die "the card in the slot is not the one that was chosen"
+	! findmnt -n "$RUN/card" >/dev/null || [ "$(findmnt -no SOURCE "$RUN/card")" != "$(home_part "$1" | cut -d' ' -f1)" ] ||
+		die "this card is in use as the home card: stop using it and restart first"
+	[ "$(cat "/sys/block/$1/ro")" = 0 ] || die "the card is write-protected"
+}
+
+choose() { # uuid
+	mkdir -p "${CHOICE%/*}"
+	printf 'UUID=%s\n' "$1" > "$CHOICE.new"; sync "$CHOICE.new"; mv "$CHOICE.new" "$CHOICE"; sync "${CHOICE%/*}"
+}
+
+layers_ok() { [ "$(cat "$1/teknix-home/format" 2>/dev/null)" = 1 ] && [ -d "$1/teknix-home/upper" ] && [ -d "$1/teknix-home/work" ]; }
+
+# a mount point for a moment, gone again however this ends
+scratch() { tmp=$(mktemp -d); trap 'umount "$tmp" 2>/dev/null || true; rmdir "$tmp" 2>/dev/null || true' EXIT; }
+
+prepare() {
+	local dev=/dev/$1 part uuid
+	echo "Erasing the card…"
+	wipefs -qa "$dev"
+	printf 'label: gpt\nstart=1MiB, type=linux, name=%s\n' "$LABEL" | sfdisk -q --wipe always --wipe-partitions always "$dev"
+	udevadm settle -t 10 || true
+	part=${dev}p1
+	for _ in $(seq 50); do [ -b "$part" ] && break; sleep 0.1; done
+	[ -b "$part" ] || die "the new partition did not show up"
+	echo "Making the filesystem…"
+	uuid=$(cat /proc/sys/kernel/random/uuid)
+	mkfs.ext4 -q -F -m 0 -L "$LABEL" -U "$uuid" "$part"
+	scratch
+	mount -t ext4 -o noatime,nosuid,nodev "$part" "$tmp"
+	mkdir -m 755 "$tmp/teknix-home" "$tmp/teknix-home/upper"; mkdir -m 700 "$tmp/teknix-home/work"
+	echo 1 > "$tmp/teknix-home/format"
+	umount "$tmp"
+	choose "$uuid"
+	echo "Ready. The card joins your home folder at the next start."
+}
+
+use() {
+	local part uuid
+	read -r part uuid <<< "$(home_part "$1")"
+	[ -n "${uuid:-}" ] || die "this card is not a TekNix home card"
+	scratch
+	mount -t ext4 -o ro,nosuid,nodev "$part" "$tmp"
+	layers_ok "$tmp" || die "this card has TekNix's label, but not its folders"
+	umount "$tmp"
+	choose "$uuid"
+	echo "Chosen. The card joins your home folder at the next start."
+}
+
+state() { mkdir -p "${STATE%/*}"; printf '%s\n' "$1" > "$STATE"; chmod 644 "$STATE"; }
+
+do_mount() {
+	local uuid dev rc=0
+	uuid=$(chosen); [ -n "$uuid" ] || { state "off"; exit 0; }
+	! findmnt -n -t overlay /home >/dev/null || { echo "already there"; exit 0; }
+	dev=/dev/disk/by-uuid/$uuid
+	for _ in $(seq 60); do [ -b "$dev" ] && break; sleep 0.1; done   # a card is found a little after the start
+	[ -b "$dev" ] || { state "missing"; echo "the home card is not in the slot: starting with the internal /home"; exit 0; }
+	[ "$(lsblk -nro FSTYPE "$dev")" = ext4 ] || { state "failed: not ext4"; die "not ext4"; }
+	fsck.ext4 -p "$dev" || rc=$?
+	[ $rc -lt 4 ] || { state "failed: the card's filesystem has errors"; die "fsck: $rc, starting with the internal /home"; }
+	mkdir -p "$RUN"; chmod 700 "$RUN"; mkdir -p "$RUN/card" "$RUN/internal"
+	undo() { umount "$RUN/internal" 2>/dev/null || true; umount "$RUN/card" 2>/dev/null || true; }
+	mount -t ext4 -o noatime,nosuid,nodev "$dev" "$RUN/card" || { state "failed: the card cannot be written"; die "mount failed"; }
+	layers_ok "$RUN/card" || { undo; state "failed: the card's folders are missing"; die "no teknix-home folders"; }
+	mount --bind /home "$RUN/internal" || { undo; state "failed: /home"; die "bind failed"; }
+	# index, metacopy and redirect_dir off: only then may the internal /home change while the card is out
+	mount -t overlay -o "noatime,nosuid,nodev,index=off,metacopy=off,redirect_dir=off,lowerdir=$RUN/internal,upperdir=$RUN/card/teknix-home/upper,workdir=$RUN/card/teknix-home/work" \
+		teknix-home /home || { undo; state "failed: overlay"; die "overlay failed"; }
+	state "on"
+	echo "the home card is over /home"
+}
+
+# "state", "chosen" and "free" lines, then one line for each card: card <disk> <cid> <bytes> <home|other|empty> <uuid or -> <what is on it>
+status() {
+	local d kind uuid what
+	echo "state $(cat "$STATE" 2>/dev/null || echo off)"
+	echo "chosen $(chosen)"
+	findmnt -n -t overlay /home >/dev/null && echo "free $(df -B1 --output=avail,size /home | tail -1 | xargs)"
+	for d in $(cards); do
+		uuid=$(home_part "$d" | cut -d' ' -f2); kind=home
+		what=$(lsblk -nro TYPE,FSTYPE,LABEL "/dev/$d" | awk '$2 != "" {printf "%s%s%s", s, $2, ($3 != "" ? " " $3 : ""); s = ", "}')
+		[ -n "$uuid" ] || { kind=other; [ -n "$what" ] || kind=empty; }
+		echo "card $d $(cat "/sys/block/$d/device/cid") $(($(cat "/sys/block/$d/size") * 512)) $kind ${uuid:--} $what"
+	done
+}
+
+case ${1:-} in
+status) status ;;
+prepare | use) root; check_card "${2:-}" "${3:-}"; "$1" "$2" ;;
+stop) root; rm -f "$CHOICE"; sync "${CHOICE%/*}" 2>/dev/null || true; echo "The card is left out from the next start. Its files stay on it." ;;
+mount) root; do_mount ;;
+request) # prepare-mmcblk1-<cid> | use-mmcblk1-<cid> | stop: teknix-home-card@.service, which alarm may start
+	IFS=- read -r what disk cid <<< "${2:-}"
+	case $what in prepare | use) exec "$0" "$what" "$disk" "$cid" ;; stop) exec "$0" stop ;; *) die "unknown request" ;; esac ;;
+*) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
