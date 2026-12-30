@@ -1,0 +1,21 @@
+[Unit]
+Description=TekNix: directly connected networks go before Tailscale's subnet routes
+# Tailscale's routes (table 52, rule 5270) win over the main table. An accepted subnet route that covers the Wi-Fi's own
+# network would take local traffic too, and answers to local devices with it. This rule looks in the main table first
+# and ignores its default route, so only connected networks match; the rest goes on to Tailscale's rules.
+# Runs only when tailscaled does.
+After=tailscaled.service
+PartOf=tailscaled.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=-/usr/bin/ip -4 rule del pref 5190
+ExecStartPre=-/usr/bin/ip -6 rule del pref 5190
+ExecStart=/usr/bin/ip -4 rule add pref 5190 lookup main suppress_prefixlength 0
+ExecStart=/usr/bin/ip -6 rule add pref 5190 lookup main suppress_prefixlength 0
+ExecStop=-/usr/bin/ip -4 rule del pref 5190
+ExecStop=-/usr/bin/ip -6 rule del pref 5190
+
+[Install]
+WantedBy=tailscaled.service
