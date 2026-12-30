@@ -8,6 +8,7 @@ pegasus-frontend           pegasus-frontend
 pegasus-themes             pegasus-themes
 simplemenu                 simplemenu
 yukilaunch                 yukilaunch
+yukilaunch-themes          yukilaunch-themes
 teknix-frontend-common     teknix-frontends
 teknix-frontend-pegasus    teknix-frontends
 teknix-frontend-simplemenu teknix-frontends
