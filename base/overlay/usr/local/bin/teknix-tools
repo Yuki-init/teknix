@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -I
 """teknix-tools: TekNix's settings tools, one GTK4 window for handheld and desktop mode alike.
 
-  teknix-tools [wifi | bluetooth | network | tailscale | power | session | update | card | themes | android]     (no page: the tools menu)
+  teknix-tools [wifi | bluetooth | network | tailscale | power | session | update | card | charging | themes | android]     (no page: the tools menu)
 
 Handheld mode (gamescope, no keyboard): the window fills the screen and is driven by the controller, read straight
 from /dev/input (alarm is in the input group): D-pad or left stick moves, A confirms, B goes back, X rescans (or
@@ -1159,6 +1159,36 @@ class Themes(Page):
         run([self.TOOL] + args, done, timeout=900)
 
 
+class Charging(Page):
+    """The animation teknix-charging (handheld mode) shows when a charger is plugged in."""
+    title = "Charging animation"
+
+    def refresh(self, msg=""):
+        self.clear()
+        self.say(msg or "Shown for a few seconds when you plug in a charger.")
+        run(["teknix-charging", "--list"], self.draw)
+
+    def draw(self, rc, out, err):
+        self.clear()
+        if rc != 0:
+            self.say("Could not list the animations: " + first_line(err))
+        cur = conf_get().get("TEKNIX_CHARGING") or "auto"
+        themes = [("auto", "Automatic")] + [l.split("\t", 1) for l in out.splitlines() if "\t" in l] + [("off", "Off")]
+        chosen = None
+        for tid, name in themes:
+            b = self.button(("✓ " if tid == cur else "   ") + name, self.pick, tid,
+                            sub="from the YukiLaunch theme" if tid == "auto" else None)
+            chosen = b if tid == cur else chosen
+        (chosen.grab_focus if chosen else self.focus_first)()
+
+    def pick(self, tid):
+        conf_set("TEKNIX_CHARGING", tid)
+        self.refresh("The charging animation is off." if tid == "off" else "")
+        if HANDHELD and tid != "off":
+            run(["teknix-charging", "--preview", tid],
+                lambda rc, _o, err: rc and self.say("Could not show it: " + (err.strip().splitlines() or ["?"])[-1]))
+
+
 class CardJob(Job):
     """Prepares or chooses a second SD card, or leaves it out (teknix-home-card, through its root service)."""
 
@@ -1277,6 +1307,8 @@ PAGES = {"wifi": WiFi, "bluetooth": Bluetooth, "network": Network, "power": Powe
          "update": Update}
 if shutil.which("teknix-home-card"):
     PAGES["card"] = Card
+if shutil.which("teknix-charging"):
+    PAGES["charging"] = Charging
 if shutil.which("teknix-simplemenu-themes") and os.path.exists("/usr/lib/simplemenu/simplemenu"):
     PAGES["themes"] = Themes
 if shutil.which("tailscale") and os.path.exists("/etc/systemd/system/teknix-tailscale@.service"):

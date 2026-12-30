@@ -1,0 +1,16 @@
+[Unit]
+Description=TekNix: charging animation in handheld mode (/usr/local/bin/teknix-charging)
+# started and stopped with handheld mode; desktops show charging themselves
+PartOf=teknix-handheld.service
+After=teknix-handheld.service
+
+[Service]
+User=alarm
+# gamescope's Xwayland
+Environment=DISPLAY=:0 GDK_BACKEND=x11
+ExecStart=/usr/local/bin/teknix-charging
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=teknix-handheld.service

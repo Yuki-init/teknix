@@ -1,0 +1,602 @@
+#!/usr/bin/python3 -I
+"""teknix-charging: an animation with the battery level when a charger is plugged in, in handheld mode (gamescope).
+
+  teknix-charging                          wait for chargers (teknix-charging.service, as alarm)
+  teknix-charging --preview [THEME]        show it once now
+  teknix-charging --list                   the installed themes: id, tab, name
+  teknix-charging --png FILE THEME PERCENT SECONDS     draw one frame to a file (no display needed)
+
+The choice is TEKNIX_CHARGING in ~/.config/teknix/session.conf (Tools > Charging animation), read at each plug-in:
+a theme's id, "off", or "auto" (default): the YukiLaunch theme's own charging/ folder if it has one, else "battery".
+
+A theme is a folder with a charging.json in ~/.local/share/teknix/charging/ or /usr/share/teknix/charging/:
+  name      shown in Tools
+  style     battery, ring, cells, or frames (the folder's *.png in name order, looped)
+  colors    card, trough, fill, low (fill at 15 % and less), text, dim: #rrggbb or #rrggbbaa.
+            What it leaves out comes from the YukiLaunch colour theme in use.
+  seconds   how long it shows (default 4, 1 to 15)
+  fps       of the frames (default 12, 1 to 30)
+
+The window works like teknix-volume-osd's: a transparent GAMESCOPE_EXTERNAL_OVERLAY, never focused, mapped only while
+shown. Plug-ins come from the kernel's power_supply uevents, so nothing runs in between.
+
+Plugging in or unplugging a charger wakes some devices (the RP4 Pro has to agree on the voltage). They go back to
+sleep after the animation, unless a button or the screen is touched. TEKNIX_CHARGING_SLEEP=0 in session.conf: stay awake.
+"""
+import configparser, ctypes, glob, json, math, os, socket, struct, subprocess, sys, time
+
+import cairo
+
+HOME = os.path.expanduser("~")
+SESSION_CONF = f"{HOME}/.config/teknix/session.conf"
+ROOTS = (f"{HOME}/.local/share/teknix/charging", "/usr/share/teknix/charging")
+YUKI_ROOTS = (f"{HOME}/.local/share/yukilaunch/themes", "/usr/share/yukilaunch/themes")
+SUPPLIES = os.environ.get("TEKNIX_CHARGING_SUPPLIES", "/sys/class/power_supply")   # for tests
+STYLES = ("battery", "ring", "cells", "frames")
+YUKI_COLORS = {"bg": "#0c111d", "surface2": "#223154", "accent": "#8fd3ff", "text": "#eef3fb", "dim": "#91a0ba",
+               "danger": "#ff8f8f"}    # YukiLaunch's built-in theme
+FADE = 0.25          # s, in and out
+GONE_AFTER = 1.5     # s without power before a charger counts as unplugged: it can drop out while it negotiates
+WOKE_WITHIN = 6.0    # s after a wake-up in which a charger's coming or going counts as its cause
+AWAKE_FOR = 8.0      # s the animation lasts after a wake-up: a computer's USB-C port can send a message about 6 s
+                     # after the plug-in, which would wake the device again
+WOKEN_AGAIN = 20.0   # s: a sleep that ends sooner by itself is taken up again, RETRIES times
+RETRIES = 3
+UNPLUG_WAIT = 3.0    # s awake after an unplug, or with the animation off, before going back to sleep
+EVENT = struct.Struct("llHHi")      # struct input_event on 64-bit: timeval, type, code, value
+EV_KEY, EV_ABS, KEY_POWER, HATS = 1, 3, 116, range(0x10, 0x18)
+W, H = 340, 300      # the card, in units of 1/720 of the screen's height
+TAU = 2 * math.pi
+
+
+# ---------------------------------------------------------------- themes
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def yuki_theme():
+    """(folder or None, colours) of the YukiLaunch theme in use."""
+    name = "default"
+    for path in ("/etc/yukilaunch/config.ini", f"{HOME}/.config/yukilaunch/config.ini"):
+        ini = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            ini.read(path, encoding="utf-8")
+        except (configparser.Error, UnicodeDecodeError):
+            continue
+        for section in ini.sections():
+            if section.lower() == "general":
+                name = ini[section].get("theme", name).strip('"')
+    colors = dict(YUKI_COLORS)
+    for d in [name] if os.path.isabs(name) else [f"{r}/{name}" for r in YUKI_ROOTS]:
+        theme = read_json(f"{d}/theme.json")
+        if theme:
+            own = theme.get("colors")
+            colors.update(own if isinstance(own, dict) else {})
+            return d, colors
+    return None, colors
+
+
+def setting(key, default):
+    value = default
+    try:
+        with open(SESSION_CONF, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    value = line.split("=", 1)[1].strip().strip("\"'") or default
+    except OSError:
+        pass
+    return value
+
+
+def choice():
+    return setting("TEKNIX_CHARGING", "auto")
+
+
+def installed():
+    out = {}
+    for root in ROOTS:
+        for path in sorted(glob.glob(f"{root}/*/charging.json")):
+            tid = os.path.basename(os.path.dirname(path))
+            out.setdefault(tid, str(read_json(path).get("name") or tid))
+    return out
+
+
+def rgba(text, fallback):
+    for t in (text, fallback):
+        h = str(t).lstrip("#")
+        if len(h) in (6, 8):
+            try:
+                v = [int(h[i:i + 2], 16) / 255 for i in range(0, len(h), 2)]
+                return tuple(v if len(v) == 4 else v + [1.0])
+            except ValueError:
+                pass
+    return (1.0, 1.0, 1.0, 1.0)
+
+
+def number(value, default, low, high):
+    return min(high, max(low, value)) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
+
+
+class Theme:
+    def __init__(self, tid):
+        yuki_dir, yc = yuki_theme()
+        dirs = [f"{r}/{tid}" for r in ROOTS]
+        if tid == "auto":
+            dirs = ([f"{yuki_dir}/charging"] if yuki_dir else []) + [f"{r}/battery" for r in ROOTS]
+        folder, d = next(((p, j) for p in dirs if (j := read_json(f"{p}/charging.json"))), (None, {}))
+        own = d.get("colors") if isinstance(d.get("colors"), dict) else {}
+        base = {"card": yc["bg"][:7] + "e6", "trough": yc["surface2"], "fill": yc["accent"], "low": yc["danger"],
+                "text": yc["text"], "dim": yc["dim"]}
+        self.c = {k: rgba(own.get(k, v), v) for k, v in base.items()}
+        self.style = d.get("style") if d.get("style") in STYLES else "battery"
+        self.seconds = number(d.get("seconds"), 4.0, 1, 15)
+        self.fps = number(d.get("fps"), 12, 1, 30)
+        self.frames = []
+        if self.style == "frames":
+            for path in sorted(glob.glob(f"{glob.escape(folder)}/*.png"))[:240]:
+                try:
+                    self.frames.append(cairo.ImageSurface.create_from_png(path))
+                except (cairo.Error, OSError, MemoryError):
+                    print(f"teknix-charging: cannot read {path}", flush=True)
+            if not self.frames:
+                self.style = "battery"
+
+
+# ---------------------------------------------------------------- drawing
+
+def rounded(cr, x, y, w, h, r):
+    r = max(0.0, min(r, w / 2, h / 2))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -TAU / 4, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, TAU / 4)
+    cr.arc(x + r, y + h - r, r, TAU / 4, TAU / 2)
+    cr.arc(x + r, y + r, r, TAU / 2, 3 * TAU / 4)
+    cr.close_path()
+
+
+def bolt(cr, x, y, size, color):
+    """A lightning bolt centred on x, y, with an edge of the card's kind of dark so it reads on any fill."""
+    cr.new_path()
+    for px, py in ((0.10, -0.5), (-0.30, 0.08), (-0.03, 0.08), (-0.10, 0.5), (0.30, -0.10), (0.03, -0.10)):
+        cr.line_to(x + px * size, y + py * size)
+    cr.close_path()
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.set_source_rgba(0, 0, 0, 0.45); cr.set_line_width(size * 0.09); cr.stroke_preserve()
+    cr.set_source_rgba(*color); cr.fill()
+
+
+def text(cr, s, x, y, size, color, bold=True):
+    cr.select_font_face("Adwaita Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+    cr.set_font_size(size)
+    cr.set_source_rgba(*color)
+    cr.move_to(x - cr.text_extents(s).x_advance / 2, y)
+    cr.show_text(s)
+
+
+def draw_battery(cr, th, level, fill, t):
+    x, y, w, h = 85, 42, 160, 92
+    rounded(cr, x + w + 5, y + 28, 11, h - 56, 5); cr.set_source_rgba(*th.c["trough"]); cr.fill()
+    rounded(cr, x, y, w, h, 20); cr.set_line_width(6); cr.stroke()
+    cr.save()
+    rounded(cr, x + 8, y + 8, w - 16, h - 16, 13); cr.clip()
+    edge = x + 8 + (w - 16) * level
+    for phase, alpha, off in ((0.0, 0.45, 5), (1.9, 1.0, 0)):     # two waves on the charge's edge
+        cr.new_path(); cr.move_to(x, y)
+        for i in range(0, h + 1, 4):
+            cr.line_to(edge + off + 4 * math.sin(i / 13 + t * 4 + phase), y + i)
+        cr.line_to(x, y + h); cr.close_path()
+        cr.set_source_rgba(*fill[:3], fill[3] * alpha); cr.fill()
+    for i in range(6):                                            # bubbles drift towards the edge
+        p = (t * (0.35 + 0.05 * i) + i * 0.37) % 1
+        cr.arc(x + 8 + p * (edge - x - 8), y + 20 + (i * 29) % 56, 2.5 + i % 3, 0, TAU)
+        cr.set_source_rgba(1, 1, 1, 0.35 * math.sin(p * math.pi)); cr.fill()
+    cr.restore()
+    bolt(cr, x + w / 2, y + h / 2, 56 + 4 * math.sin(t * 4), th.c["text"])
+
+
+def draw_ring(cr, th, level, fill, t):
+    x, y, r = W / 2, 96, 68
+    cr.set_line_width(13); cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.new_path(); cr.arc(x, y, r, 0, TAU); cr.set_source_rgba(*th.c["trough"]); cr.stroke()
+    grown = level * min(1, 1 - (1 - min(t / 0.9, 1)) ** 3)        # grows to the level, then a light runs along it
+    start = -TAU / 4
+    if grown > 0.005:
+        cr.new_path(); cr.arc(x, y, r, start, start + TAU * grown); cr.set_source_rgba(*fill); cr.stroke()
+        head = (t * 0.7) % 1
+        for i in range(8):
+            p = head - i * 0.012
+            if 0 <= p <= 1:
+                a = start + TAU * grown * p
+                cr.new_path(); cr.arc(x + r * math.cos(a), y + r * math.sin(a), 5, 0, TAU)
+                cr.set_source_rgba(1, 1, 1, 0.5 * (1 - i / 8) * math.sin(head * math.pi)); cr.fill()
+    bolt(cr, x, y, 62 + 4 * math.sin(t * 4), th.c["text"])
+
+
+def draw_cells(cr, th, level, fill, t):
+    n, cw, gap, h, y = 5, 34, 7, 74, 52
+    inner = n * cw + (n - 1) * gap
+    x = (W - inner - 12) / 2
+    cr.set_source_rgba(*th.c["trough"]); cr.set_line_width(6)
+    cr.rectangle(x - 11, y - 11, inner + 22, h + 22); cr.stroke()
+    cr.rectangle(x + inner + 14, y + 20, 10, h - 40); cr.fill()
+    full = min(n, int(level * n + 1e-6))
+    for i in range(n):                                            # full cells stay, the rest fill in steps, over and over
+        lit = i < full or i < full + int(t * 3) % (n - full + 1)
+        cr.rectangle(x + i * (cw + gap), y, cw, h)
+        cr.set_source_rgba(*(fill if lit else th.c["trough"][:3] + (0.45,))); cr.fill()
+
+
+def draw_frames(cr, th, _level, _fill, t):
+    img = th.frames[int(t * th.fps) % len(th.frames)]
+    iw, ih = img.get_width(), img.get_height()
+    s = min(300 / iw, 160 / ih)
+    cr.save()
+    cr.translate((W - iw * s) / 2, 18 + (160 - ih * s) / 2); cr.scale(s, s)
+    cr.set_source_surface(img, 0, 0); cr.paint()
+    cr.restore()
+
+
+DRAW = {"battery": draw_battery, "ring": draw_ring, "cells": draw_cells, "frames": draw_frames}
+
+
+def draw(cr, th, percent, label, t):
+    """The card, W x H units, at t seconds."""
+    alpha = min(1.0, t / FADE, (th.seconds - t) / FADE)
+    if alpha <= 0:
+        return
+    cr.push_group()
+    rounded(cr, 0, 0, W, H, 30); cr.set_source_rgba(*th.c["card"]); cr.fill()
+    known = percent is not None
+    fill = th.c["low"] if known and percent <= 15 else th.c["fill"]
+    DRAW[th.style](cr, th, (percent if known else 0) / 100, fill, t)
+    text(cr, f"{percent}%" if known else "–", W / 2, 236, 54, th.c["text"])
+    text(cr, label, W / 2, 272, 23, th.c["dim"], bold=False)
+    cr.pop_group_to_source()
+    cr.paint_with_alpha(alpha)
+
+
+# ---------------------------------------------------------------- power
+
+def value(folder, name):
+    try:
+        with open(f"{folder}/{name}") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def power():
+    """(on external power, percent or None, label)"""
+    online, port, volts, percent, status = False, None, 0, None, ""
+    for d in sorted(glob.glob(f"{SUPPLIES}/*")):
+        if value(d, "scope") == "Device":      # a controller's or a mouse's battery
+            continue
+        if value(d, "type") == "Battery":
+            cap = value(d, "capacity")
+            if percent is None and cap.isdigit():
+                percent, status = min(100, int(cap)), value(d, "status")
+            continue
+        on = value(d, "online") in ("1", "2")
+        if os.path.basename(d).startswith("tcpm-source-psy"):   # the USB-C port itself
+            port = on or bool(port)
+        if on:
+            online = True
+            v = value(d, "voltage_now")
+            volts = max(volts, int(v) if v.isdigit() else 0)
+    if status == "Full" or percent == 100:
+        label = "Full"
+    elif status == "Charging":
+        label = "Fast charging" if volts >= 6_000_000 else "Charging"
+    else:
+        label = "Plugged in"
+    # the port knows at once; others may be polled (rp4pro-usb) and still say online after a quick replug
+    return online if port is None else port, percent, label
+
+
+class Watch:
+    """Tells a plug-in from a charger that drops out for a moment while it negotiates."""
+    def __init__(self, online):
+        self.plugged = online
+        self.lost_at = None
+
+    def update(self, online, now):
+        """True when a charger has just been plugged in."""
+        if online:
+            new = not self.plugged or (self.lost_at is not None and now - self.lost_at >= GONE_AFTER)
+            self.plugged, self.lost_at = True, None
+            return new
+        if self.plugged and self.lost_at is None:
+            self.lost_at = now
+        return False
+
+
+# ---------------------------------------------------------------- back to sleep
+
+def slept():
+    """Seconds spent asleep since boot: a jump means there was a sleep."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+class Wake:
+    """Tells a wake-up by a charger from one by the user. Times are monotonic, asleep is slept()."""
+    def __init__(self, asleep):
+        self.asleep, self.at, self.touched = asleep, None, False
+
+    def look(self, now, asleep):
+        if asleep - self.asleep > 0.3:
+            self.at, self.touched = now, False
+        self.asleep = asleep
+
+    def press(self, now, asleep):
+        self.look(now, asleep)
+        self.touched = True
+
+    def by_charger(self, now):
+        return self.at is not None and not self.touched and now - self.at <= WOKE_WITHIN
+
+
+def is_press(typ, code, val):
+    """A button, a key or a touch; not stick movement, which can be noise."""
+    return (typ == EV_KEY and val == 1) or (typ == EV_ABS and code in HATS and val != 0)
+
+
+def input_devices(power_only):
+    """Open the input devices: all, or those with a power key."""
+    fds = []
+    for path in sorted(glob.glob("/sys/class/input/event*")):
+        if power_only:
+            bits = 0
+            for word in value(f"{path}/device/capabilities", "key").split():     # most significant first
+                bits = (bits << 64) | int(word, 16)
+            if not bits >> KEY_POWER & 1:
+                continue
+        try:
+            fds.append(os.open(f"/dev/input/{os.path.basename(path)}", os.O_RDONLY | os.O_NONBLOCK))
+        except OSError:
+            pass
+    return fds
+
+
+def presses(fd):
+    """Reads what is there: (any press, still open)."""
+    hit = False
+    while True:
+        try:
+            data = os.read(fd, EVENT.size * 64)
+        except BlockingIOError:
+            return hit, True
+        except OSError:
+            return hit, False
+        if not data:
+            return hit, False
+        hit |= any(is_press(*EVENT.unpack_from(data, o)[2:]) for o in range(0, len(data) - EVENT.size + 1, EVENT.size))
+
+
+# ---------------------------------------------------------------- the window
+
+class Overlay:
+    """The window's gamescope properties, set with Xlib on a connection of our own: GTK has no API for them."""
+    def __init__(self, xid):
+        lib = self.lib = ctypes.CDLL("libX11.so.6")
+        lib.XOpenDisplay.restype = ctypes.c_void_p
+        lib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        lib.XInternAtom.restype = ctypes.c_ulong
+        lib.XChangeProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+        lib.XFlush.argtypes = [ctypes.c_void_p]
+        self.xid, self.dpy = xid, lib.XOpenDisplay(None)
+        if not self.dpy:
+            sys.exit("teknix-charging: cannot open the X display")
+        self.visible(False)
+        self.set(b"GAMESCOPE_EXTERNAL_OVERLAY", 1)
+
+    def set(self, name, value):
+        v = ctypes.c_ulong(value)       # format 32 is passed as longs
+        self.lib.XChangeProperty(self.dpy, self.xid, self.lib.XInternAtom(self.dpy, name, 0),
+                                 self.lib.XInternAtom(self.dpy, b"CARDINAL", 0), 32, 0, ctypes.byref(v), 1)
+        self.lib.XFlush(self.dpy)
+
+    def visible(self, on):
+        """gamescope paints the external overlay with the most opacity and counts unmapped ones too: a hidden one
+        without this property (= opaque) would keep the others, teknix-volume-osd's, off the screen."""
+        self.set(b"_NET_WM_WINDOW_OPACITY", 0xFFFFFFFF if on else 0)
+
+
+def run(preview=None):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkX11", "3.0")
+    from gi.repository import Gdk, GdkX11, GLib, Gtk  # noqa: F401  (GdkX11: get_xid)
+
+    win = Gtk.Window(type=Gtk.WindowType.POPUP)
+    visual = win.get_screen().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_app_paintable(True)
+    win.set_accept_focus(False)
+    root = Gdk.get_default_root_window()        # gamescope's X screen
+    sw, sh = root.get_width(), root.get_height()
+    unit = min(sh / 720, sw / 480)
+    x, y = round((sw - W * unit) / 2), round((sh - H * unit) / 2)
+    win.move(0, 0)
+    win.set_size_request(sw, sh)
+    now = {"theme": None, "start": None, "power": (True, None, ""), "read": 0.0}
+
+    def on_draw(_w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE); cr.set_source_rgba(0, 0, 0, 0); cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        if now["theme"] is None:
+            return True
+        if now["start"] is None:                # from the first frame: after a sleep the screen takes a moment
+            now["start"] = time.monotonic() - 0.01
+        cr.translate(x, y); cr.scale(unit, unit)
+        draw(cr, now["theme"], *now["power"][1:], time.monotonic() - now["start"])
+        return True
+
+    def tick():
+        t = time.monotonic()
+        if now["start"] is not None and t - now["start"] >= now["theme"].seconds:
+            overlay.visible(False)
+            win.hide()
+            now["theme"] = None
+            if preview is not None:
+                Gtk.main_quit()
+            else:
+                sleep_again()
+            return False
+        if t - now["read"] >= 1:
+            now["power"], now["read"] = power(), t
+        win.queue_draw_area(x - 1, y - 1, round(W * unit) + 2, round(H * unit) + 2)
+        return True
+
+    wake = Wake(slept())
+    armed = {"timer": None, "fds": {}}      # after a wake-up by a charger: its timer and the inputs watched
+
+    def on_input(fd, _cond):
+        hit, still = presses(fd)
+        if hit:
+            wake.press(time.monotonic(), slept())
+        return still
+
+    def disarm():
+        if armed["timer"]:
+            GLib.source_remove(armed["timer"])
+        for fd, source in armed["fds"].items():
+            GLib.source_remove(source)
+            os.close(fd)
+        armed.update(timer=None, fds={})
+
+    def arm(seconds=None):
+        """Go back to sleep after seconds, or when the animation ends (None)."""
+        disarm()
+        armed["fds"] = {fd: GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, on_input)
+                        for fd in input_devices(power_only=False)}
+        armed["asleep"] = slept()
+        if seconds is not None:
+            armed["timer"] = GLib.timeout_add(int(seconds * 1000), timed)
+
+    def timed():
+        armed["timer"] = None       # it ends by returning False
+        sleep_again()
+        return False
+
+    def sleep_again():
+        if "asleep" not in armed:
+            return
+        same = slept() - armed.pop("asleep") <= 0.3     # not if it has slept in the meantime
+        disarm()
+        if wake.touched or not same:
+            print("staying awake", flush=True)
+            return
+        print("back to sleep", flush=True)
+        wake.at = None
+        guard.update(before=slept(), ticks=0)
+        if not guard["timer"]:
+            guard["timer"] = GLib.timeout_add(1000, guarding)
+        subprocess.run(["systemctl", "suspend"], check=False)
+
+    guard = {"timer": None, "before": 0.0, "ticks": 0, "retries": 0}
+
+    def guarding():
+        """Each second awake after going back to sleep, until it is clear how that ended."""
+        guard["ticks"] += 1
+        asleep = slept() - guard["before"]
+        wake.look(time.monotonic(), slept())
+        if asleep <= 0.3 and guard["ticks"] < 10:
+            return True             # not asleep yet
+        guard["timer"] = None
+        if 0.3 < asleep < WOKEN_AGAIN and not wake.touched and "asleep" not in armed and guard["retries"] < RETRIES:
+            guard["retries"] += 1
+            print(f"woken again after {asleep:.1f} s", flush=True)
+            arm(UNPLUG_WAIT)
+        return False
+
+    def show(tid, at_least=0):
+        if tid == "off" or now["theme"] is not None:
+            return
+        now.update(theme=Theme(tid), start=None, power=power(), read=time.monotonic())
+        now["theme"].seconds = max(now["theme"].seconds, at_least)
+        overlay.visible(True)
+        win.show()
+        GLib.timeout_add(33, tick)
+
+    win.connect("draw", on_draw)
+    win.realize()
+    overlay = Overlay(win.get_window().get_xid())
+    if preview is not None:
+        show(preview)
+        if now["theme"] is not None:
+            Gtk.main()
+        return
+
+    uevents = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK, 15)  # NETLINK_KOBJECT_UEVENT
+    uevents.bind((0, 1))
+    watch = Watch(power()[0])
+    for fd in input_devices(power_only=True):   # always: the press that wakes the device comes before we look
+        GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, on_input)
+    pending = []
+
+    def check():
+        pending.clear()
+        now_, was_lost = time.monotonic(), watch.lost_at
+        wake.look(now_, slept())
+        plugged = watch.update(power()[0], time.clock_gettime(time.CLOCK_BOOTTIME))
+        unplugged = was_lost is None and watch.lost_at is not None
+        again = (plugged or unplugged) and wake.by_charger(now_) and setting("TEKNIX_CHARGING_SLEEP", "1") != "0"
+        if plugged:
+            print("charger plugged in", flush=True)
+            tid = choice()
+            show(tid, AWAKE_FOR if again else 0)
+            if again:
+                guard["retries"] = 0
+                arm(AWAKE_FOR if tid == "off" else None)
+        elif again:
+            print("charger unplugged", flush=True)
+            guard["retries"] = 0
+            arm(UNPLUG_WAIT)
+        return False
+
+    def on_uevent(*_):
+        ours = False
+        while True:
+            try:
+                ours |= b"SUBSYSTEM=power_supply" in uevents.recv(8192)
+            except BlockingIOError:
+                break
+            except OSError:         # some were lost: look
+                ours = True
+        if ours and not pending:
+            pending.append(GLib.timeout_add(100, check))
+        return True
+
+    GLib.io_add_watch(uevents.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN, on_uevent)
+    Gtk.main()
+
+
+def main(args):
+    if args[:1] == ["--list"]:
+        for tid, name in installed().items():
+            print(f"{tid}\t{name}")
+    elif args[:1] == ["--png"] and len(args) == 5:
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+        percent = int(args[3])
+        draw(cairo.Context(surface), Theme(args[2]), percent, "Full" if percent == 100 else "Fast charging", float(args[4]))
+        surface.write_to_png(args[1])
+    elif args[:1] == ["--preview"] and len(args) <= 2:
+        run(args[1] if len(args) == 2 else choice())
+    elif not args:
+        run()
+    else:
+        print(__doc__.split("\n\n")[1]); return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

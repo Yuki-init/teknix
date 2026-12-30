@@ -94,6 +94,7 @@ class Osd:
 
         w.realize()
         self.xid = w.get_window().get_xid()
+        self.opacity(0)  # gamescope counts unmapped overlays too: an opaque one would keep teknix-charging's off
         self.x.set_cardinal(self.xid, "GAMESCOPE_EXTERNAL_OVERLAY", 1)
         self.pill.show_all()  # the window itself is mapped only while shown
 

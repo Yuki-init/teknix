@@ -1,0 +1,5 @@
+{
+    "name": "Retro cells",
+    "style": "cells",
+    "colors": { "card": "#1b2a12f0", "fill": "#9bbc0f", "low": "#9bbc0f", "trough": "#30501f", "text": "#c4dc4a", "dim": "#8bac0f" }
+}

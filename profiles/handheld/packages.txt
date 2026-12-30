@@ -23,6 +23,7 @@ libretro-scummvm
 libretro-shaders-slang
 libretro-snes9x
 libretro-yabause
+python-cairo
 retroarch
 retroarch-assets-ozone
 retroarch-assets-xmb
