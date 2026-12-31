@@ -1,5 +1,5 @@
 # USB network (teknix-usbnet): a cable change on the USB PHY, or a charger going on- or offline, may mean a computer was
-# plugged in: teknix-usbnet soft-connects the gadget if its control endpoint did not start. Only acts where
-# teknix-usbnet.service has set the gadget up.
+# plugged in or out: teknix-usbnet starts or stops the gadget then, or restarts its control endpoint if that did not
+# start. Only acts where teknix-usbnet.service has set the gadget up.
 ACTION=="change", SUBSYSTEMS=="extcon", RUN+="/usr/local/bin/teknix-usbnet cable"
 ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="*charger*", RUN+="/usr/local/bin/teknix-usbnet cable"
