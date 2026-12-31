@@ -3,6 +3,9 @@ dtc
 i2c-tools
 kexec-tools
 libgpiod
+# mpv: YukiLaunch plays music and videos with it (only an optional dependency of its package). No hardware video
+# decoding here yet: the CPU does it, enough for 1080p H.264, HEVC and AV1 at 24 fps.
+mpv
 # mtools: the image build makes the RP4BOOT partition with it (whole-card image)
 mtools
 # Tailscale, not started by default: systemctl enable --now tailscaled, then tailscale up. On the RP4 Pro first; meant for

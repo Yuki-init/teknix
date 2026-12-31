@@ -11,5 +11,9 @@ simplemenu          simplemenu
 teknix-frontend-common     teknix-frontends
 teknix-frontend-simplemenu teknix-frontends
 teknix-frontend-retroarch  teknix-frontends
+# YukiLaunch, chosen in teknix-tools > Frontend; it plays music and videos with mpv where the board lists it
+yukilaunch                 yukilaunch
+yukilaunch-themes          yukilaunch-themes
+teknix-frontend-yukilaunch teknix-frontends
 skyscraper          skyscraper
 teknix-portmaster   teknix-portmaster
