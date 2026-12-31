@@ -997,6 +997,15 @@ def conf_set(key, value):
     os.replace(SESSION_CONF + ".new", SESSION_CONF)
 
 
+def usbc_modes():
+    """(id, name, explanation) of what the built-in panel can do next to a USB-C monitor; none without such a port."""
+    try:
+        out = subprocess.run(["teknix-display", "modes"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [tuple(l.split("\t")) for l in out.splitlines() if l.count("\t") == 2]
+
+
 DESKTOPS = "/usr/share/teknix/desktops"
 
 
@@ -1039,6 +1048,12 @@ class Session(Page):
             self.button("Handheld only: on (desktop mode is off)" if only else "Handheld only: off (desktop mode is on)",
                         self.set_only, not only)
         if HAS_DESKTOP and not only:
+            modes = usbc_modes()
+            if modes:
+                cur = c.get("TEKNIX_USBC_PANEL", modes[0][0])
+                self.heading("Built-in screen with a USB-C monitor (desktop mode)")
+                for mode, name, sub in modes:
+                    self.button(("✓ " if mode == cur else "   ") + name, self.set_usbc, mode, name, sub=sub)
             desktops = list_desktops()
             if desktops:
                 cur = current_desktop()
@@ -1086,6 +1101,11 @@ class Session(Page):
         conf_set("TEKNIX_FRONTEND", value)
         self.app.restart_on_quit = HANDHELD
         self.refresh(changed=True)
+
+    def set_usbc(self, mode, name):
+        conf_set("TEKNIX_USBC_PANEL", mode)   # teknix-display, running next to the desktop, follows the file
+        self.refresh()
+        self.say(f"With a USB-C monitor: {name.lower()}.")
 
     def set_only(self, on):
         conf_set("TEKNIX_HANDHELD_ONLY", "1" if on else "0")
