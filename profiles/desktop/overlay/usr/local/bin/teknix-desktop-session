@@ -5,6 +5,13 @@
 # uwsm, as Omarchy's own omarchy.desktop), or SESSION_FILE (the desktop's own session file: a Wayland session runs
 # as it is, an X11 one under xinit on tty1, as the lite boards' MATE).
 # Log: /tmp/teknix-desktop.log. The board's GPU/display environment: ~/.config/uwsm/env.d/50-<board> (Omarchy).
+# pam_systemd gives a login on the console CAP_WAKE_ALARM as an ambient capability, which everything started here would
+# inherit. bubblewrap refuses to run with one, and with it goes every sandbox: glycin (GTK's image loader: no
+# wallpapers, GTK 3 programs abort for want of an icon), Flatpak. So start again without.
+if [ -z "$TEKNIX_CAPS_DROPPED" ] && command -v setpriv >/dev/null; then
+  TEKNIX_CAPS_DROPPED=1 exec setpriv --inh-caps=-all --ambient-caps=-all "$0" "$@"
+fi
+unset TEKNIX_CAPS_DROPPED
 export LANG=en_US.UTF-8
 export DBUS_SESSION_BUS_ADDRESS=unix:path=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/bus
 cd "$HOME"
@@ -18,7 +25,13 @@ cd "$HOME"
 # Bigscreen: PLASMA_DEFAULT_SHELL, XDG_CONFIG_DIRS=~/.config/plasma-bigscreen...), which the next desktop then
 # inherits: back to the basics each time.
 end_user_session() {
-  systemctl --user stop graphical-session.target plasma-workspace.target 2>/dev/null
+  systemctl --user stop plasma-workspace.target 2>/dev/null
+  # graphical-session.target refuses a plain stop: this target conflicts with it (and goes again at once)
+  timeout 15 systemctl --user start teknix-session-end.target 2>/dev/null
+  systemctl --user stop teknix-session-end.target 2>/dev/null
+  # the apps opened in it: the user manager starts them (app-*, or dbus-:* when D-Bus did), so they outlive it too,
+  # without a display. GNOME's terminal then spins at full speed and floods the journal.
+  timeout 15 systemctl --user stop 'app-*.scope' 'app-*.service' 'dbus-:*.service' 2>/dev/null
   local v keep='^(HOME|LANG|LANGUAGE|LC_[A-Z]+|LOGNAME|USER|SHELL|PATH|MAIL|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS)$'
   v=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | grep -vE "$keep")
   [ -n "$v" ] && systemctl --user unset-environment $v 2>/dev/null
@@ -26,17 +39,24 @@ end_user_session() {
 }
 run() {
   end_user_session
+  # the panel's rotation, and what it does while a USB-C monitor is connected, on every desktop (waits for the desktop)
+  teknix-display daemon & helpers=$!
+  # what the board wants next to every desktop (RP4 Pro: the gamepad as mouse and keys)
+  local h; for h in $DESKTOP_HELPERS; do command -v "$h" >/dev/null && { "$h" & helpers="$helpers $!"; }; done
   "$@" & child=$!
   # the whole login session goes: a desktop's own chain (Plasma: startplasma, kwin, plasmashell) does not always
   # pass a TERM down, and a leftover compositor keeps the display from the next session
-  trap 'kill -TERM $child 2>/dev/null; end_user_session; [ -n "$XDG_SESSION_ID" ] && loginctl terminate-session "$XDG_SESSION_ID"; wait $child; exit 0' TERM INT HUP
+  trap 'kill -TERM $child $helpers 2>/dev/null; end_user_session; [ -n "$XDG_SESSION_ID" ] && loginctl terminate-session "$XDG_SESSION_ID"; wait $child; exit 0' TERM INT HUP
   wait $child; rc=$?
+  kill $helpers 2>/dev/null
   echo "== $(date '+%F %T') desktop ended ($rc)"
   end_user_session
   [ $rc = 0 ] && exec teknix-mode handheld
   exit $rc
 }
-# the board's display/GPU environment, for whichever desktop (RP4 Pro: Valkyrie GL, the display controller)
+# the board's display/GPU environment, for whichever desktop (RP4 Pro: Valkyrie GL, the display controller), and its
+# DESKTOP_HELPERS (see run)
+DESKTOP_HELPERS=
 for f in /etc/teknix/desktop.d/*.sh; do [ -r "$f" ] && . "$f"; done
 ID=$(cat /var/lib/teknix/desktop/current 2>/dev/null || echo omarchy)
 CONF=/usr/share/teknix/desktops/$ID.conf
@@ -67,7 +87,13 @@ for f in $SESSION_FILE; do
       run sh -c "exec $cmd"
     fi
     export XDG_SESSION_TYPE=x11
-    run xinit /bin/sh -c "exec $cmd" -- /usr/bin/Xorg :0 vt1 -keeptty -nolisten tcp
+    # Xorg.wrap only starts X for someone at the console, going by standard input, and run() starts the desktop in the
+    # background, where bash makes that /dev/null: give the console back
+    # The wrapper is setuid, so it drops LD_LIBRARY_PATH as above: on a board with its own GL start the server itself
+    # (as the user, which is what the wrapper ends up doing: logind hands it the screen and the input devices)
+    xorg=/usr/bin/Xorg
+    [ -n "$LD_LIBRARY_PATH" ] && [ -x /usr/lib/Xorg ] && xorg=/usr/lib/Xorg
+    run sh -c 'exec "$@" </dev/tty1' sh xinit /bin/sh -c "exec $cmd" -- $xorg :0 vt1 -keeptty -nolisten tcp
   done
 done
 echo "teknix-desktop-session: $NAME installed no session file ($SESSION_FILE): back to handheld mode"

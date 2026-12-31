@@ -1,7 +1,5 @@
 [Unit]
 Description=TekNix: switch desktop mode to %i (/usr/local/bin/teknix-desktop-switch)
-Wants=network-online.target
-After=network-online.target
 
 [Service]
 Type=oneshot

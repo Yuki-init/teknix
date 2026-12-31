@@ -111,13 +111,21 @@ pac -S omarchy-keyring
 # the tarball's kernel and initramfs tools; each board brings its own kernel (KERNEL_FAMILY)
 pac -Rdd linux-aarch64 mkinitcpio mkinitcpio-busybox
 PKGS=(); for l in "${LAYERS[@]}"; do [ -f "$l/packages.txt" ] && PKGS+=($(list "$l/packages.txt")); done
-# what TekNix itself needs, never removed when the desktop is switched (teknix-desktop-switch): every layer's list
-# except the desktop profile's (that is the desktop), and the local packages (gamescope, frontends)
+# what TekNix itself needs, never removed when the desktop is switched (teknix-desktop-switch): every layer's list, and
+# the local packages (gamescope, frontends); not the desktop's own packages, added below
 mkdir -p "$R/usr/share/teknix"
 for l in "${LAYERS[@]}"; do
-  [ "$l" = "$T/profiles/desktop" ] && continue
   for f in packages.txt local-packages.txt; do [ ! -f "$l/$f" ] || list "$l/$f"; done
 done | sort -u > "$R/usr/share/teknix/protected-packages"
+# the desktop: the packages of its entry in the switcher's catalogue, groups as their packages
+if [ -n "${DESKTOP:-}" ]; then
+  C=$T/profiles/desktop/overlay/usr/share/teknix/desktops
+  while read -r p; do
+    g=$(in_root pacman -Sgq "$p" 2>/dev/null || true); PKGS+=(${g:-$p})
+  done < <(PACKAGES=; PACKAGES_FILE=; . "$C/$DESKTOP.conf"; [ -z "$PACKAGES_FILE" ] || list "$C/$PACKAGES_FILE"
+           for p in $PACKAGES; do echo "$p"; done)
+  echo "desktop: $DESKTOP"
+fi
 echo "installing ${#PKGS[@]} packages from the repos (log: ${LOG#"$T"/})"
 # overwrite: libretro-core-info and libretro-pcsx-rearmed both ship an .info file
 pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"

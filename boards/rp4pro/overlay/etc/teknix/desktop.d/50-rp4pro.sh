@@ -8,3 +8,5 @@
 export AQ_DRM_DEVICES=/dev/dri/card1 WLR_DRM_DEVICES=/dev/dri/card1
 # Valkyrie GL has no GLX: SDL and Qt under Xwayland use EGL.
 export SDL_VIDEO_X11_FORCE_EGL=1 SDL_VIDEO_FORCE_EGL=1 QT_XCB_GL_INTEGRATION=xcb_egl
+# the built-in gamepad as mouse and keys, on every desktop
+DESKTOP_HELPERS="rp4-padmouse"

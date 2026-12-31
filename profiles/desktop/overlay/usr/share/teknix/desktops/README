@@ -6,12 +6,23 @@ Each <id>.conf is a shell fragment:
   SESSION_FILE  session file(s) the desktop installs, first found wins: /usr/share/wayland-sessions/<f> (Wayland)
                 or /usr/share/xsessions/<f> (X11, started with xinit on tty1); teknix-desktop-session runs its Exec
   SESSION       a command instead of SESSION_FILE (Omarchy)
+  DISPLAYS      how teknix-display sets its screens: hypr, wlr (wlr-output-management), kwin, mutter or x11
+  SCREENS_RESTART  programs teknix-display starts again after a screen came or went (Xfce: xfdesktop)
   CONFIG        paths under the home the desktop owns: backed up and removed when switching away
   SKEL=etc      seed the home from /etc/skel first (not over existing files), as useradd -m does (Omarchy)
   SETUP         run as alarm after installing (bash -c)
+  TEARDOWN      run as alarm before removing it: settings that other desktops would take over (GNOME: text size)
   NOTE          a line shown before switching
 When switching, everything in ~/.config and ~/.local/state is backed up first, to
 ~/.local/share/teknix/desktop-backups/<old id>-<date>.tar.zst.
+
+Screens: teknix-desktop-session starts teknix-display with every desktop. It turns the built-in panel the right way up
+(the board's /etc/teknix/display.conf) and does what the user chose for the panel while a USB-C monitor is connected
+(teknix-tools > Frontend & desktop: panel off, second screen, panel only).
+
+Gamepad: the board names the program that turns it into a mouse and keys (DESKTOP_HELPERS in /etc/teknix/desktop.d,
+RP4 Pro: rp4-padmouse), started with every desktop. Its on-screen keyboard button runs teknix-osk (Wayland desktops with
+layer-shell, so not GNOME).
 
 skel/<id>/ (optional): starter files copied into alarm's home after installing <id>, never over existing ones
 (labwc: the RP4 panel's rotation, a bar, a desktop menu and a way back to handheld mode).

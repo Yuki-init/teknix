@@ -1,0 +1,8 @@
+# Started by teknix-desktop-session when a desktop ends: stops everything that belongs to the graphical session.
+# graphical-session.target cannot be stopped by hand (RefuseManualStop=yes), only by something it conflicts with; niri
+# and GNOME run as user services bound to it and would keep the display.
+[Unit]
+Description=TekNix: end of the desktop's session
+DefaultDependencies=no
+Conflicts=graphical-session.target graphical-session-pre.target
+After=graphical-session.target graphical-session-pre.target

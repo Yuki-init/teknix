@@ -9,7 +9,7 @@ time. Two files from the release do the work:
   Android does not use. Android keeps slot a.
 
 What you get: Pegasus as the game menu, with RetroArch cores and standalone emulators up to the GameCube, Wii and PSP,
-PortMaster for ports, and a full Hyprland desktop (Omarchy) one menu entry away. TekNix's Tools menu sets up Wi-Fi,
+PortMaster for ports, and a full desktop (Xfce) one menu entry away. TekNix's Tools menu sets up Wi-Fi,
 Bluetooth and updates.
 
 **This is experimental.** The kernel is a mainline Linux port with work still in progress. Installing it needs an
@@ -102,7 +102,7 @@ If Android's partitions are missing or changed, the import stops and says which 
 
 **Pegasus** is the game menu. Its Tools collection holds the settings:
 - **Wi-Fi** and **Bluetooth**: connect to networks and devices.
-- **Desktop Mode**: Hyprland (Omarchy). Its app launcher has **Handheld Mode** to come back.
+- **Desktop Mode**: Xfce. Its application menu has **Handheld Mode** to come back.
 - **Reboot to Android**, **Update System**, **Network**, **Performance**.
 - **Tailscale**: reach this device, and your home network from it, wherever it is. Off until you turn it on; log in by
   scanning a code with your phone. Exit nodes and subnet routes are on the same page.

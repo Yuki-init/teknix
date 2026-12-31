@@ -1,0 +1,5 @@
+#!/bin/sh
+# labwc shows a red bar over the top of the screen for errors in its config. Budgie's own rc.xml has some on purpose
+# (key="undefined" for every shortcut that is not set), so the bar would be there at every start. Other messages pass.
+case "$*" in *"Config errors detected"*) exit 0 ;; esac
+exec /usr/bin/labnag "$@"

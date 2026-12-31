@@ -3,11 +3,12 @@
 A Linux distribution for ARM handheld game consoles, built on Arch Linux ARM.
 
 Unlike appliance-style handheld firmware, TekNix is a full Arch system: you update it with pacman, install anything
-from the Arch ARM repos, and on devices that can handle it, dock it to a monitor for a Hyprland desktop.
+from the Arch ARM repos, and on devices that can handle it, dock it to a monitor for a full desktop.
 
 - Handheld mode: a console-style frontend (ES-DE, SimpleMenu, RetroArch's menu or YukiLaunch) with RetroArch and
   standalone emulators, driven by the gamepad. PortMaster for ports.
-- Desktop mode (capable boards only): Omarchy's Hyprland desktop, from Omarchy's package repo.
+- Desktop mode (capable boards only): Xfce on Wayland. Omarchy's Hyprland, Plasma, GNOME and others can take its place, from
+  the Tools menu.
 - Updates: `teknix-update`, one command for packages, kernel and boot, with a rollback point.
 
 ## Install
@@ -34,7 +35,7 @@ Release notes and how releases are made: [docs/releases](docs/releases/README.md
 ```
 base/       everything every board gets: package list, system config (package recipes: the teknix-packages repo)
 profiles/   sessions a board can offer: handheld (gamescope + ES-DE), handheld-lite (low-RAM, ES-DE), handheld-mini
-            (low-RAM, SimpleMenu or RetroArch, no desktop), desktop (Omarchy Hyprland)
+            (low-RAM, SimpleMenu or RetroArch, no desktop), desktop (Xfce, or another)
 boards/     one folder per device: board.conf (SoC, kernel, DTB, boot method, profiles), plus its own patches and config
 builder/    the build scripts the Makefile runs (sandbox, source fetching, boot firmware, images, releases)
 docs/       install guides (install/), release notes (releases/), design notes and the plan

@@ -10,6 +10,10 @@ After=getty@tty1.service
 [Service]
 User=alarm
 PAMName=login
+# the session's type for logind (pam_systemd reads it): GNOME only starts in a graphical one. teknix-desktop-switch
+# writes the file (x11 for the X11 desktops)
+Environment=XDG_SESSION_TYPE=wayland
+EnvironmentFile=-/var/lib/teknix/desktop/session.env
 TTYPath=/dev/tty1
 TTYReset=yes
 TTYVHangup=yes

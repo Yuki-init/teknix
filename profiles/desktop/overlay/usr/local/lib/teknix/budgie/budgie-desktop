@@ -1,0 +1,4 @@
+#!/bin/sh
+# Budgie's session stops at its GTK 3 OpenGL check, which fails on the RP4 Pro's GL though labwc runs on it. startbudgielabwc
+# has no way to pass the option that skips it, so budgie.conf puts this in front of the real one in PATH.
+exec /usr/bin/budgie-desktop --disable-acceleration-check "$@"

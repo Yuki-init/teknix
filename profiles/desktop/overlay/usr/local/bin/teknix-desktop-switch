@@ -56,6 +56,10 @@ OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --needed --noconfirm --ask 4 "${ADD[@]}"
   || die "installing failed: the old desktop ($OLD) is still installed and still the desktop"
 
 say "4/6 removing $(field "$OLD" NAME)"
+as_user() { runuser -u $U -- env -i HOME="$H" USER=$U LOGNAME=$U SHELL=/bin/bash LANG=en_US.UTF-8 \
+  PATH=/usr/local/bin:/usr/bin XDG_RUNTIME_DIR=/run/user/$(id -u $U) bash -c "cd; $1"; }
+T=$(field "$OLD" TEARDOWN)   # settings of it that other desktops would take over (while its programs are still there)
+[ -n "$T" ] && { as_user "$T" || echo "(undoing its settings reported an error)"; }
 # kept: the new desktop's packages and what TekNix itself installs (/usr/share/teknix/protected-packages)
 mapfile -t KEEP < <(printf '%s\n' "${ADD[@]}"; cat /usr/share/teknix/protected-packages 2>/dev/null)
 mapfile -t GO < <(pkgs "$OLD" | expand | comm -23 - <(printf '%s\n' "${KEEP[@]}" | sort -u))
@@ -64,6 +68,9 @@ mapfile -t GO < <(for p in "${GO[@]}"; do pacman -Qq "$p" 2>/dev/null; done)
 # as a dependency of Omarchy)
 mapfile -t PROT < <(pacman -Qq $(cat /usr/share/teknix/protected-packages 2>/dev/null) 2>/dev/null)
 [ ${#PROT[@]} -gt 0 ] && pacman -D --asexplicit "${PROT[@]}" >/dev/null
+# the same for the new desktop's packages: one that came as a dependency of the old desktop (Omarchy: sway) was
+# skipped by --needed and would go as an orphan
+pacman -D --asexplicit "${ADD[@]}" >/dev/null
 before=$(pacman -Qqdtt | sort)
 [ ${#GO[@]} -gt 0 ] && pacman -D --asdeps "${GO[@]}" >/dev/null
 for round in 1 2 3 4 5; do
@@ -71,6 +78,11 @@ for round in 1 2 3 4 5; do
   [ ${#ORPH[@]} = 0 ] && break
   OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Rns --noconfirm "${ORPH[@]}" || { echo "(some could not be removed)"; break; }
 done
+mapfile -t LOST < <(pacman -T "${ADD[@]}")
+if [ ${#LOST[@]} -gt 0 ]; then
+  echo "went with the old desktop, installed again: ${LOST[*]}"
+  pacman -S --needed --noconfirm "${LOST[@]}" || die "$NEW is incomplete (missing: ${LOST[*]}): switch again with the network on"
+fi
 for c in $(field "$OLD" CONFIG); do
   case "$c" in /*|*..*) continue ;; esac
   [ -e "$H/$c" ] && rm -rf "${H:?}/$c" && echo "removed ~/$c"
@@ -98,6 +110,7 @@ systemctl enable --now power-profiles-daemon.service 2>/dev/null || true
 
 say "6/6 setting up $(field "$NEW" NAME)"
 mkdir -p $STATE; echo "$NEW" > $STATE/current
+echo "XDG_SESSION_TYPE=$([ "$(field "$NEW" DISPLAYS)" = x11 ] && echo x11 || echo wayland)" > $STATE/session.env
 if [ "$(field "$NEW" SKEL)" = etc ]; then   # Omarchy: its configs come from /etc/skel, as for a new user
   runuser -u $U -- cp -rn --no-preserve=ownership /etc/skel/. "$H/" && echo "defaults: /etc/skel -> ~ (not over yours)"
 fi
@@ -110,7 +123,6 @@ done
 SK=$DIR/skel/$NEW   # the desktop's TekNix starter files (RP4 rotation, bar, way back to handheld): never over yours
 [ -d "$SK" ] && runuser -u $U -- cp -rn --no-preserve=ownership "$SK/." "$H/" && echo "starter config: $SK -> ~"
 S=$(field "$NEW" SETUP)
-[ -n "$S" ] && { runuser -u $U -- env -i HOME="$H" USER=$U LOGNAME=$U SHELL=/bin/bash LANG=en_US.UTF-8 \
-  PATH=/usr/local/bin:/usr/bin XDG_RUNTIME_DIR=/run/user/$(id -u $U) bash -c "cd; $S" || echo "(setup reported an error)"; }
+[ -n "$S" ] && { as_user "$S" || echo "(setup reported an error)"; }
 echo
 echo "Done: desktop mode is now $(field "$NEW" NAME). The old settings are in $BF"

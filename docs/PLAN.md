@@ -7,7 +7,8 @@ Started 2026-12-20, from the RP4 Linux project (`../rp4pro`, `../rp4build`).
 - **Base:** Arch Linux ARM, aarch64.
 - **Omarchy:** dropped, except
   - its package repo `[omarchy]` (https://pkgs.omarchy.org/edge/$arch), on every board, below `[teknix]`;
-  - its Hyprland desktop (the `omarchy` package and its first-time user setup), only on boards with the `desktop` profile.
+  - its Hyprland desktop (the `omarchy` package and its first-time user setup), as one of the desktops
+    to choose from on boards with the `desktop` profile.
   Not used: `omarchy update`, its migrations (listed by `teknix-update`, never run automatically), its pacman hooks
   (the -Syu guard is bypassed, the boot-splash hook is masked because it needs mkinitcpio).
 - **Names:** `teknix` in lowercase for packages, the repo and commands (`teknix-update`, `linux-teknix-<family>`).
@@ -19,7 +20,7 @@ Started 2026-12-20, from the RP4 Linux project (`../rp4pro`, `../rp4build`).
 2. **profiles/**: the sessions. A board lists the ones it can run.
    - `handheld`: gamescope + ES-DE (needs a GPU with good Vulkan and 2 GB+ RAM).
    - `handheld-lite`: ES-DE under a light compositor (cage or sway), or RetroArch straight on KMS. For 1 GB boards.
-   - `desktop`: Omarchy's Hyprland, switched to when docked.
+   - `desktop`: Xfce on Wayland (until 20261227: Omarchy's Hyprland, now one of the choices), switched to when docked.
 3. **boards/<name>/board.conf**: what makes a device different. Sourced by the builder.
 4. **builder/**: one image builder for all boards, generalised from `36-build-card-image.sh`.
 

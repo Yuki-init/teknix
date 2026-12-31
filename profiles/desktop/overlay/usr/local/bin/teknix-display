@@ -1,0 +1,568 @@
+#!/usr/bin/env python3
+"""Desktop mode's screens, the same on every desktop: the built-in panel the right way up, and what it does while a
+USB-C monitor is connected.
+
+  teknix-display daemon    started by teknix-desktop-session next to the desktop; follows the cable and the setting
+  teknix-display apply     once, now
+  teknix-display status    what the desktop reports
+  teknix-display labwc-touch <rc.xml>   puts the board's touchscreen on the panel in a labwc config (LXQt, Budgie)
+  teknix-display modes     the choices for teknix-tools: "<id>\t<name>\t<explanation>", nothing on a board without a
+                           second screen
+
+The setting: TEKNIX_USBC_PANEL in ~/.config/teknix/session.conf (teknix-tools > Frontend & desktop):
+  off     the monitor is the screen, the panel is off (default)
+  extend  the panel stays on as a second screen
+  only    the panel stays the screen, the monitor is not used
+The board: /etc/teknix/display.conf (no file: nothing to do). The desktop: DISPLAYS= in its
+/usr/share/teknix/desktops/<id>.conf names the backend (hypr, wlr, kwin, mutter, x11).
+
+It acts when the desktop starts, when the monitor comes or goes and when the setting changes. In between, what the user
+sets in the desktop's own display settings stays. The panel is only turned off once the monitor is really on, and it
+comes back whenever there is no monitor.
+"""
+import fcntl, glob, json, os, re, shlex, subprocess, sys, time, signal
+
+MODES = [("off", "Panel off", "the monitor is the only screen"),
+         ("extend", "Second screen", "the panel stays on next to the monitor"),
+         ("only", "Panel only", "the monitor stays off")]
+RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+HOME = os.path.expanduser("~")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state", "teknix", "display.json")
+SESSION_CONF = HOME + "/.config/teknix/session.conf"
+# Desktops that cannot scale this panel (Xorg; GNOME offers only whole-pixel scales, none for 750x1334) get larger text on
+# it instead, and the normal size on a monitor: how to read and set it, the value on the panel, the normal one. Any other
+# value is the user's own and stays.
+GS = lambda schema, key: (["gsettings", "get", schema, key], ["gsettings", "set", schema, key])
+XF = ["xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI"]
+TEXT = {"gnome": (*GS("org.gnome.desktop.interface", "text-scaling-factor"), "1.5", "1.0"),
+        "cinnamon": (*GS("org.cinnamon.desktop.interface", "text-scaling-factor"), "1.5", "1.0"),
+        "mate": (*GS("org.mate.font-rendering", "dpi"), "144.0", "0.0"),
+        "xfce-x11": (XF, XF + ["-n", "-t", "int", "-s"], "144", "96")}
+DEG = ["normal", "90", "180", "270"]
+# s to keep an eye on the screens after a change: a desktop's own settings program may put its idea back a few seconds
+# later (Xfce on Wayland did, now and then, after 5 s). After that they are the user's to change.
+SETTLE = 15
+
+
+def shell_vars(path):
+    """KEY=value lines of a shell fragment (quotes allowed, nothing run)."""
+    out = {}
+    try:
+        for line in open(path):
+            m = re.match(r"\s*(?:export\s+)?([A-Za-z_]\w*)=(.*)", line)
+            if m:
+                try:
+                    out[m[1]] = " ".join(shlex.split(m[2], comments=True)[:1])
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return out
+
+
+def sh(*cmd, timeout=10):
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    if r.returncode:
+        raise RuntimeError(f"{cmd[0]}: {(r.stderr or r.stdout).strip()[:300] or r.returncode}")
+    return r.stdout
+
+
+def log(*a):
+    print(time.strftime("%F %T"), "teknix-display:", *a, flush=True)
+
+
+class Out:
+    """One output as the desktop reports it. w, h: the mode's size, before rotation and scale."""
+    def __init__(self, name, on, transform="normal", scale=1.0, w=0, h=0):
+        self.name, self.on, self.transform, self.scale, self.w, self.h = name, on, transform, float(scale), w, h
+
+    def logical(self, transform=None, scale=None):
+        w, h = (self.h, self.w) if (transform or self.transform) in ("90", "270") else (self.w, self.h)
+        return round(w / (scale or self.scale)), round(h / (scale or self.scale))
+
+    def __str__(self):
+        return f"{self.name} {'on' if self.on else 'off'} {self.w}x{self.h} transform {self.transform} scale {self.scale:g}"
+
+
+class Backend:
+    always = False   # set everything again whenever something changed, even if it looks right
+
+    def __init__(self, board):
+        self.board = board
+
+    def outputs(self):
+        raise NotImplementedError
+
+    def set(self, panel, ext, panel_on, ext_on, transform, scale):
+        """ext is None without a monitor. transform and scale: the panel's."""
+        raise NotImplementedError
+
+
+def wayland_socket():
+    import socket
+    for p in sorted(glob.glob(RUN + "/wayland-*"), key=os.path.getmtime, reverse=True):
+        if re.fullmatch(r"wayland-\d+", os.path.basename(p)):
+            s = socket.socket(socket.AF_UNIX)
+            try:
+                s.connect(p)
+                return os.path.basename(p)
+            except OSError:
+                continue   # left over from a session that is gone
+            finally:
+                s.close()
+    raise RuntimeError("no Wayland session yet")
+
+
+class Wlr(Backend):
+    """wlr-output-management: labwc (also under LXQt and Budgie), Sway, niri, COSMIC."""
+    def outputs(self):
+        os.environ["WAYLAND_DISPLAY"] = wayland_socket()
+        res = []
+        for o in json.loads(sh("wlr-randr", "--json")):
+            m = next((m for m in o["modes"] if m["current"]), None) \
+                or next((m for m in o["modes"] if m["preferred"]), None) or {"width": 0, "height": 0}
+            res.append(Out(o["name"], o["enabled"], str(o.get("transform", "normal")), o.get("scale") or 1,
+                           m["width"], m["height"]))
+        return res
+
+    def set(self, panel, ext, panel_on, ext_on, transform, scale):
+        self.send(panel, ext, panel_on, ext_on, transform, scale, transform)
+        if not panel_on:
+            return
+        # niri turns the panel by the kernel's "panel orientation" and adds what it is told on top, but reports the sum:
+        # look at what came of it, and ask again without the part it adds
+        time.sleep(0.5)
+        now = next((o for o in self.outputs() if o.name == panel.name), None)
+        if now and now.on and now.transform != transform and now.transform in DEG:
+            added = DEG.index(now.transform) - DEG.index(transform)
+            ask = DEG[(DEG.index(transform) - added) % 4]
+            log(f"asked for {transform}, got {now.transform}: asking for {ask}")
+            self.send(panel, ext, panel_on, ext_on, transform, scale, ask)
+            time.sleep(0.5)
+
+    def send(self, panel, ext, panel_on, ext_on, transform, scale, ask):
+        cmd = ["wlr-randr", "--output", panel.name]
+        cmd += ["--on", "--transform", ask, "--scale", f"{scale:g}", "--pos", "0,0"] if panel_on else ["--off"]
+        if ext:
+            cmd += ["--output", ext.name]
+            if ext_on:
+                s = 2 if ext.w >= 3840 and ext.scale == 1 else ext.scale   # these leave a 4K monitor at 100 %
+                x = panel.logical(transform, scale)[0] if panel_on else 0
+                cmd += ["--on", "--scale", f"{s:g}", "--pos", f"{x},0"]
+            else:
+                cmd += ["--off"]
+        sh(*cmd)
+
+
+class KWin(Backend):
+    ROT = {1: "normal", 2: "90", 4: "180", 8: "270"}
+    NAME = {"normal": "none", "90": "left", "180": "inverted", "270": "right"}
+
+    def doctor(self, *a):
+        os.environ["WAYLAND_DISPLAY"] = wayland_socket()
+        os.environ["QT_QPA_PLATFORM"] = "wayland"
+        return sh("kscreen-doctor", *a)
+
+    def outputs(self):
+        res = []
+        for o in json.loads(self.doctor("-j"))["outputs"]:
+            if not o["connected"]:
+                continue
+            m = next((m for m in o["modes"] if m["id"] == o["currentModeId"]), None) or {"size": {"width": 0, "height": 0}}
+            res.append(Out(o["name"], o["enabled"], self.ROT.get(o["rotation"], "normal"), o["scale"],
+                           m["size"]["width"], m["size"]["height"]))
+        return res
+
+    def set(self, panel, ext, panel_on, ext_on, transform, scale):
+        # turned on first: KWin refuses a configuration without a screen
+        p = f"output.{panel.name}."
+        a = [p + "enable", p + "rotation." + self.NAME[transform], p + f"scale.{scale:g}", p + "position.0,0"]
+        a = a if panel_on else [p + "disable"]
+        if ext:
+            e = f"output.{ext.name}."
+            if ext_on:
+                x = panel.logical(transform, scale)[0] if panel_on else 0
+                a = [e + "enable", e + f"position.{x},0", e + "priority.1"] + a + ([p + "priority.2"] if panel_on else [])
+            else:
+                a = a + [p + "priority.1", e + "disable"]
+        self.doctor(*a)
+
+
+class Mutter(Backend):
+    """GNOME, through the interface its own Settings uses. As a temporary change: a persistent one puts up GNOME's "keep
+    these settings?" question and is undone after 20 s without an answer. Temporary ones last until the outputs change,
+    and then this is applied again anyway."""
+    NAME, PATH = "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig"
+
+    def call(self, method, params=None):
+        from gi.repository import Gio
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        return bus.call_sync(self.NAME, self.PATH, self.NAME, method, params, None, Gio.DBusCallFlags.NO_AUTO_START, 8000, None)
+
+    def outputs(self):
+        self.serial, monitors, logical, self.props = self.call("GetCurrentState").unpack()
+        res = []
+        for (name, *_), modes, _p in monitors:
+            m = next((m for m in modes if m[6].get("is-current")), None) \
+                or next((m for m in modes if m[6].get("is-preferred")), None) or modes[0]
+            on = next((l for l in logical if any(x[0] == name for x in l[5])), None)
+            o = Out(name, bool(on), DEG[on[3]] if on and on[3] < 4 else "normal", on[2] if on else m[4], m[1], m[2])
+            o.mode, o.scales, o.added = m[0], m[5], 0
+            if name == self.board.get("PANEL") and self.board.get("TRANSFORM") in ("90", "270") and o.w > o.h:
+                # Mutter turns a panel by the kernel's "panel orientation" and lists it as a landscape one, not turned:
+                # here it is what the other desktops call it, and set() takes it off again
+                o.added = DEG.index(self.board["TRANSFORM"])
+                o.w, o.h = o.h, o.w
+                if on:
+                    o.transform = DEG[(DEG.index(o.transform) + o.added) % 4]
+            res.append(o)
+        return res
+
+    def set(self, panel, ext, panel_on, ext_on, transform, scale):
+        from gi.repository import GLib
+        near = min(panel.scales or [1.0], key=lambda s: abs(s - scale))   # only the scales Mutter offers are accepted
+        mons = []
+        if panel_on:
+            mons.append((0, 0, near, (DEG.index(transform) - panel.added) % 4, not (ext and ext_on), [(panel.name, panel.mode, {})]))
+        if ext and ext_on:
+            # a layout in physical pixels does not divide by the scale
+            s = 1 if self.props.get("layout-mode") == 2 else near
+            x = panel.logical(transform, s)[0] if panel_on else 0
+            mons.append((x, 0, ext.scale, DEG.index(ext.transform), True, [(ext.name, ext.mode, {})]))
+        self.call("ApplyMonitorsConfig", GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (self.serial, 1, mons, {})))
+
+
+class X11(Backend):
+    """Xorg: no scaling per screen, so the panel's scale is left to the desktop (DPI)."""
+    always = True   # the touchscreen's mapping is not kept, and depends on the size of all screens together
+    ROT = {"normal": "normal", "left": "90", "inverted": "180", "right": "270"}
+
+    def outputs(self):
+        os.environ.setdefault("DISPLAY", ":0")
+        res, cur = [], None
+        for line in sh("xrandr", "--query").splitlines():
+            m = re.match(r"(\S+) (connected|disconnected)( primary)?(?: (\d+)x(\d+)\+\d+\+\d+)?(?: (left|right|inverted))? ?\(?", line)
+            if m:
+                cur = None
+                if m[2] == "connected" or m[4]:   # a monitor that went but still has its picture counts as off below
+                    t = self.ROT[m[6] or "normal"]
+                    w, h = int(m[4] or 0), int(m[5] or 0)
+                    cur = Out(m[1], bool(m[4]), t, 1, *((h, w) if t in ("90", "270") else (w, h)))
+                    cur.gone = m[2] != "connected"
+                    res.append(cur)
+            elif cur and not cur.w and (m := re.match(r"\s+(\d+)x(\d+)\s", line)):
+                cur.w, cur.h = int(m[1]), int(m[2])   # off: the first mode, the preferred one
+        return res
+
+    def set(self, panel, ext, panel_on, ext_on, transform, scale):
+        rot = next(k for k, v in self.ROT.items() if v == transform)
+        cmd = ["xrandr"]
+        if ext:
+            cmd += ["--output", ext.name] + (["--auto", "--primary"] if ext_on else ["--off"])
+        cmd += ["--output", panel.name]
+        if panel_on:
+            cmd += ["--auto", "--rotate", rot] + (["--left-of", ext.name] if ext and ext_on else ["--pos", "0x0", "--primary"])
+        else:
+            cmd += ["--off"]
+        for o in self.outputs():
+            if o.gone:
+                cmd += ["--output", o.name, "--off"]
+        sh(*cmd)
+        if panel_on:
+            self.touch(panel.name)
+
+    def touch(self, output):
+        """The touchscreen follows the panel's place and rotation (Xorg spreads it over all screens)."""
+        name = self.board.get("TOUCH")
+        if not name:
+            return
+        for dev in sh("xinput", "list", "--id-only").split():
+            if sh("xinput", "list", "--name-only", dev).strip() == name:
+                sh("xinput", "map-to-output", dev, output)
+
+
+class Hypr(Backend):
+    """Omarchy. Its own switch turns the panel off (kept over reloads, and shown in its monitor panel); the monitor is
+    turned off the same way, with a file in the directory Omarchy's Hyprland config reads."""
+    FLAGS = HOME + "/.local/state/omarchy/toggles/hypr/"
+
+    def ctl(self, *a):
+        inst = sorted(glob.glob(RUN + "/hypr/*/.socket.sock"), key=os.path.getmtime)
+        if not inst:
+            raise RuntimeError("no Hyprland yet")
+        os.environ["HYPRLAND_INSTANCE_SIGNATURE"] = os.path.basename(os.path.dirname(inst[-1]))
+        return sh("hyprctl", *a)
+
+    def outputs(self):
+        return [Out(o["name"], not o["disabled"], DEG[o["transform"] % 4], o["scale"], o["width"], o["height"])
+                for o in json.loads(self.ctl("monitors", "all", "-j"))]
+
+    def set(self, panel, ext, panel_on, ext_on, transform, scale):
+        os.environ["PATH"] = "/usr/share/omarchy/bin:" + os.environ.get("PATH", "/usr/local/bin:/usr/bin")
+        os.environ.setdefault("OMARCHY_PATH", "/usr/share/omarchy")
+        flag = self.FLAGS + "teknix-usbc-disable.lua"
+        if ext and not ext_on:
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", ext.name):   # goes into Lua
+                raise RuntimeError(f"odd output name {ext.name!r}")
+            text = f'hl.monitor({{ output = "{ext.name}", disabled = true }})\n'
+            os.makedirs(self.FLAGS, exist_ok=True)
+            with open(flag, "w") as f:
+                f.write(text)
+            sh("omarchy-hyprland-monitor-internal", "on")
+            self.ctl("reload")
+            return
+        if os.path.exists(flag):
+            os.remove(flag)
+            self.ctl("reload")
+            time.sleep(1)
+        # panel on: "on" does nothing if it is on already, so the rotation and scale of monitors.lua stand
+        sh("omarchy-hyprland-monitor-internal", "on" if panel_on else "off")
+
+
+BACKENDS = {"wlr": Wlr, "kwin": KWin, "mutter": Mutter, "x11": X11, "hypr": Hypr}
+
+
+class Display:
+    def __init__(self):
+        self.board = shell_vars(os.environ.get("TEKNIX_DISPLAY_CONF", "/etc/teknix/display.conf"))
+        self.panel, self.external = self.board.get("PANEL"), self.board.get("EXTERNAL")
+        try:
+            did = os.environ.get("TEKNIX_DESKTOP") or open("/var/lib/teknix/desktop/current").read().strip()
+        except OSError:
+            did = "omarchy"
+        self.id = did
+        d = os.environ.get("TEKNIX_DESKTOPS", "/usr/share/teknix/desktops")
+        conf = shell_vars(f"{d}/{did}.conf")
+        kind = conf.get("DISPLAYS")
+        self.restart = (conf.get("SCREENS_RESTART") or "").split()
+        self.children, self.switched = {}, False
+        self.backend = BACKENDS[kind](self.board) if kind in BACKENDS else None
+        key = "SCALE_" + did.replace("-", "_")
+        self.scale = float(self.board.get(key) or self.board.get("SCALE") or 1)
+        self.transform = self.board.get("TRANSFORM") or "normal"
+
+    def mode(self):
+        m = shell_vars(SESSION_CONF).get("TEKNIX_USBC_PANEL") or self.board.get("USBC_PANEL")
+        return m if m in [x[0] for x in MODES] else "off"
+
+    def plugged(self):
+        """The kernel's word on the cable: a file read, nothing is probed."""
+        for p in glob.glob(self.board.get("STATUS") or f"/sys/class/drm/card*-{self.external}/status"):
+            try:
+                if open(p).read().strip() == "connected":
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def panel_needed(self):
+        """The board's other video output is a copy of the panel (RP4 Pro: micro-HDMI) and in use: panel stays on."""
+        f = self.board.get("MIRROR_STATE")
+        try:
+            return bool(f) and open(f).read().strip() == "connected"
+        except OSError:
+            return False
+
+    def saved(self):
+        try:
+            return json.load(open(STATE)).get(self.id) or {}
+        except (OSError, ValueError):
+            return {}
+
+    def save(self, panel):
+        try:
+            data = json.load(open(STATE))
+        except (OSError, ValueError):
+            data = {}
+        new = {"transform": panel.transform, "scale": panel.scale}
+        if data.get(self.id) != new:
+            data[self.id] = new
+            os.makedirs(os.path.dirname(STATE), exist_ok=True)
+            with open(STATE + ".new", "w") as f:
+                json.dump(data, f)
+            os.replace(STATE + ".new", STATE)
+
+    def look(self):
+        outs = self.backend.outputs()
+        panel = next((o for o in outs if o.name == self.panel), None)
+        if not panel:
+            raise RuntimeError(f"the desktop does not list {self.panel}")
+        ext = next((o for o in outs if o.name == self.external and not getattr(o, "gone", False)), None)
+        return panel, ext
+
+    def step(self):
+        """One look and, if something is not as it should be, one change. True: all as it should be."""
+        panel, ext = self.look()
+        mode, old = self.mode(), self.saved()
+        ext_on = bool(ext) and mode != "only"
+        panel_on = not ext_on or mode == "extend" or self.panel_needed()
+        if self.plugged() and not ext:
+            return False   # the desktop has not seen the monitor yet
+        turned = panel.transform != "normal" or self.transform == "normal"
+        if panel.on and not old and (panel.transform, panel.scale) == (self.transform, self.scale):
+            self.save(panel)   # the desktop's own config has it right already
+            old = self.saved()
+        if panel.on and turned and old:
+            self.save(panel)   # as the user has it now
+            transform, scale = panel.transform, panel.scale
+        else:   # never set up here, or a desktop that forgets (labwc) or was off
+            transform, scale = old.get("transform", self.transform), old.get("scale", self.scale)
+        right = turned and bool(old) if panel_on else True
+        if not self.force and panel.on == panel_on and right and (not ext or ext.on == ext_on):
+            return True
+        self.force = False
+        self.switched |= panel.on != panel_on or (bool(ext) and ext.on != ext_on)
+        if ext_on and not panel_on and not ext.on:
+            # the monitor first, and the panel off only when the monitor is on (next step)
+            self.backend.set(panel, ext, True, True, transform, scale)
+        else:
+            self.backend.set(panel, ext, panel_on, ext_on, transform, scale)
+        log(f"{self.id}: USB-C {'connected' if ext else 'not connected'}, setting {mode}: panel "
+            f"{'on' if panel_on else 'off'}" + (f", monitor {'on' if ext_on else 'off'}" if ext else ""))
+        if panel_on:
+            now = self.look()[0]
+            if now.on and (now.transform != "normal" or self.transform == "normal"):
+                self.save(now)
+        return False
+
+    def text(self):
+        """See TEXT. Never stops the rest: a desktop whose settings are not there just keeps its size."""
+        if self.id not in TEXT or self.scale <= 1:
+            return
+        get, put, large, normal = TEXT[self.id]
+        try:
+            panel, ext = self.look()
+            want = large if panel.on and not (ext and ext.on) else normal
+            try:
+                have = sh(*get).strip()
+            except RuntimeError:   # xfconf: not set yet
+                have = normal
+            if have == "-1":   # xfconf: Xfce's "not set" in some versions, 96 in others
+                have = normal
+            if have in (large, normal) and have != want:
+                sh(*put, want)
+                log(f"{self.id}: text size {want}")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            log(f"{self.id}: text size not set: {e}")
+
+    def refresh(self):
+        """SCREENS_RESTART: programs of the desktop that do not cope with a screen that comes or goes, started again as
+        they were (their own command line and environment)."""
+        self.switched = False
+        for name in self.restart:
+            for pid in subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", name], capture_output=True, text=True).stdout.split():
+                try:
+                    cmd = open(f"/proc/{pid}/cmdline").read().split("\0")[:-1]
+                    env = dict(v.split("=", 1) for v in open(f"/proc/{pid}/environ").read().split("\0") if "=" in v)
+                    if not cmd:
+                        continue
+                    os.kill(int(pid), signal.SIGTERM)
+                    for _ in range(30):
+                        child = self.children.get(name)
+                        if child and child.pid == int(pid):
+                            child.poll()   # one of ours: gone only when waited for
+                        if not os.path.exists(f"/proc/{pid}"):
+                            break
+                        time.sleep(0.1)
+                    self.children[name] = subprocess.Popen(cmd, env=env, cwd=HOME, stdin=subprocess.DEVNULL, start_new_session=True)
+                    log(f"{self.id}: {name} started again for the new screens")
+                    break
+                except OSError as e:
+                    log(f"{self.id}: {name} not started again: {e}")
+
+    def apply(self, tries=12, wait=1.0):
+        err = None
+        good = 0
+        self.force = self.backend.always
+        for _ in range(tries):
+            try:
+                good = good + 1 if self.step() else 0
+                err = None
+                if good == 2:   # twice: a desktop's own settings program may still undo it while starting
+                    self.text()
+                    if self.switched:
+                        self.refresh()
+                    return True
+            except Exception as e:   # the desktop is still starting, or its tool failed: tried again
+                good, err = 0, e
+            time.sleep(wait)
+        log(f"{self.id}: gave up: {err or 'the desktop does not keep the setup'}")
+        return False
+
+    def daemon(self):
+        lock = open(RUN + "/teknix-display.lock", "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return   # one is running already
+        log(f"started for {self.id}")
+        self.apply(tries=60)
+        last = seen = (self.plugged(), self.mode(), self.panel_needed())
+        until = time.monotonic() + SETTLE
+        while True:
+            time.sleep(1.5)
+            now = (self.plugged(), self.mode(), self.panel_needed())
+            if now != last and now == seen:   # the same twice: not a cable that is still being pushed in
+                self.switched |= now[0] != last[0]
+                self.apply()
+                last = now
+                until = time.monotonic() + SETTLE
+            elif now == last and time.monotonic() < until:
+                try:
+                    if not self.step():
+                        log(f"{self.id}: (the desktop had changed it back)")
+                    elif self.switched:
+                        self.refresh()
+                except Exception:   # the desktop is busy or gone: looked at again, or not needed
+                    pass
+            seen = now
+
+
+def labwc_touch(path, panel, device):
+    """labwc sends touches to a rotated screen only where the config says which screen it is."""
+    s = open(path).read()
+    if "mapToOutput=" in s:
+        return
+    # outside comments only: the example files explain <touch> in one
+    parts = re.split(r"(<!--.*?-->)", s, flags=re.S)
+    s = "".join(p if p.startswith("<!--") else p.replace("<touch>", "\0").replace("</touch>", "\1") for p in parts)
+    s = re.sub("[ \t]*\0.*?\1\n?", "", s, flags=re.S)
+    from xml.sax.saxutils import quoteattr
+    dev = f"deviceName={quoteattr(device)} " if device else ""
+    line = f"  <!-- TekNix: the touchscreen follows the rotated panel -->\n  <touch {dev}mapToOutput={quoteattr(panel)} />\n"
+    head, end, tail = s.rpartition("</labwc_config>")
+    if not end:
+        raise RuntimeError(f"{path}: no </labwc_config>")
+    with open(path, "w") as f:
+        f.write(head + line + end + tail)
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    d = Display()
+    ready = d.panel and d.external
+    if cmd == "modes":
+        if ready:
+            print("\n".join("\t".join(m) for m in MODES))
+    elif cmd == "labwc-touch" and len(sys.argv) == 3:
+        if d.panel:
+            labwc_touch(sys.argv[2], d.panel, d.board.get("TOUCH"))
+    elif cmd in ("daemon", "apply", "status"):
+        if not ready or not d.backend:
+            print("teknix-display: nothing to do for this board or desktop")
+        elif cmd == "daemon":
+            d.daemon()
+        elif cmd == "apply":
+            sys.exit(0 if d.apply() else 1)
+        else:
+            print(f"desktop {d.id}, setting {d.mode()}, USB-C {'connected' if d.plugged() else 'not connected'}")
+            print("\n".join(str(o) for o in d.backend.outputs()))
+    else:
+        sys.exit("usage: teknix-display daemon|apply|status|modes|labwc-touch <rc.xml>")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+        sys.exit(f"teknix-display: {e}")

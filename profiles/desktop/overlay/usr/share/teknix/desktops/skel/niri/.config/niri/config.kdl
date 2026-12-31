@@ -2,9 +2,9 @@
 // niri's own defaults (Mod+T terminal, Mod+D launcher, Mod+Shift+E quit = back to handheld mode), then the RP4 Pro's.
 include "/usr/share/doc/niri/default-config.kdl"
 
-// RP4 Pro: the panel is portrait-native (750x1334); landscape like Omarchy's monitors.lua (transform 3 = 270)
+// RP4 Pro: the panel is portrait-native (750x1334). niri turns it to landscape by itself (the kernel says how it is
+// mounted), and a transform here would come on top of that.
 output "DSI-1" {
-    transform "270"
     scale 1.5
 }
 

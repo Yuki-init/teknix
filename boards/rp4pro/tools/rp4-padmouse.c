@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * rp4-padmouse: drive the desktop (Hyprland) with the RP4 Pro's built-in gamepad.
+ * rp4-padmouse: drive the desktop with the RP4 Pro's built-in gamepad.
  * Reads the "Retroid Pocket Controller" evdev device and feeds a uinput mouse + keyboard.
- * The pad is not grabbed (games still see it); run it only in desktop mode (teknix-desktop-session).
+ * The pad is not grabbed (games still see it); teknix-desktop-session starts it with every desktop
+ * (DESKTOP_HELPERS in /etc/teknix/desktop.d/50-rp4pro.sh). What the Super combinations do is the desktop's
+ * choice: Omarchy has them, TekNix's Xfce and labwc configs (desktops/skel) bind them the same way.
  *
  *   left stick      pointer (speed grows with deflection; hold R2 for fine/slow)
  *   right stick     scroll (vertical + horizontal)
  *   A (south)       left click        B (east)   right click
- *   X (north)       Enter             Y (west)   toggle on-screen keyboard (SIGRTMIN to wvkbd)
- *   d-pad           arrow keys        L1 / R1    Super+Shift+Tab / Super+Tab (Hyprland binds)
- *   Select          Escape            Start      Super+Space (Omarchy menu)
+ *   X (north)       Enter             Y (west)   toggle on-screen keyboard (teknix-osk)
+ *   d-pad           arrow keys        L1 / R1    Super+Shift+Tab / Super+Tab (windows, workspaces)
+ *   Select          Escape            Start      Super+Space (menu)
  *   Home            Super+W (close window)       L3         middle click
+ *                   Start and Home act when let go after a short press: held, they belong to the
+ *                   volume key shortcuts (teknix-hotkeys)
  *   L2 (held)       Super (modifier, for combos with d-pad / A)
  *
  * Build: cc -O2 -Wall -o rp4-padmouse rp4-padmouse.c -lm
@@ -35,6 +39,7 @@
 #define DEADZONE 0.12
 #define TRIG_MAX 1500
 #define TICK_MS 8
+#define TAP_MS 400
 
 static int ufd = -1;
 
@@ -125,18 +130,26 @@ static double norm(int v)
 
 static void osk_toggle(void)
 {
-	/*
-	 * wvkbd: SIGRTMIN toggles, SIGUSR1 hides, SIGUSR2 shows.  One instance only: toggle it if it runs,
-	 * otherwise start one, visible.  (SIGCHLD must not be ignored here, or system() cannot see the
-	 * pkill exit status and every press would start another keyboard.)
-	 */
-	if (system("pkill -RTMIN -x wvkbd-mobintl >/dev/null 2>&1") != 0)
-		system("setsid -f wvkbd-mobintl -L 260 >/dev/null 2>&1");
+	if (system("teknix-osk >/dev/null 2>&1") != 0)
+		fprintf(stderr, "rp4-padmouse: no on-screen keyboard here\n");
+}
+
+/* a short press: true when the button is let go soon after it went down. ev's own time, so a slow loop is no matter */
+static int tap(const struct input_event *ev, long long *down)
+{
+	long long now = ev->input_event_sec * 1000LL + ev->input_event_usec / 1000;
+
+	if (ev->value) {
+		*down = now;
+		return 0;
+	}
+	return now - *down < TAP_MS;
 }
 
 int main(void)
 {
 	int pfd, lx = 0, ly = 0, rx = 0, ry = 0, r2 = 0, super = 0;
+	long long start_down = 0, home_down = 0;
 	double accx = 0, accy = 0, accw = 0, acch = 0;
 
 	ufd = setup_uinput();
@@ -186,8 +199,8 @@ int main(void)
 						case BTN_DPAD_LEFT: key(KEY_LEFT, v); break;
 						case BTN_DPAD_RIGHT: key(KEY_RIGHT, v); break;
 						case BTN_WEST: if (v) osk_toggle(); break;
-						case BTN_START: if (v) combo((int[]){ KEY_LEFTMETA, KEY_SPACE }, 2); break;
-						case BTN_MODE: if (v) combo((int[]){ KEY_LEFTMETA, KEY_W }, 2); break;
+						case BTN_START: if (tap(&ev, &start_down)) combo((int[]){ KEY_LEFTMETA, KEY_SPACE }, 2); break;
+						case BTN_MODE: if (tap(&ev, &home_down)) combo((int[]){ KEY_LEFTMETA, KEY_W }, 2); break;
 						case BTN_TR: if (v) combo((int[]){ KEY_LEFTMETA, KEY_TAB }, 2); break;
 						case BTN_TL: if (v) combo((int[]){ KEY_LEFTMETA, KEY_LEFTSHIFT, KEY_TAB }, 3); break;
 						}

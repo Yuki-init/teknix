@@ -1,0 +1,14 @@
+#!/bin/bash
+# Shows or hides the on-screen keyboard (wvkbd): teknix-osk. From a gamepad button (RP4 Pro: rp4-padmouse), so it finds
+# the running Wayland desktop by itself. Not on X11, nor on GNOME, which lacks layer-shell: fails there.
+# wvkbd: SIGRTMIN toggles it. One only: toggled if it runs, otherwise started, visible.
+pkill -u "$(id -u)" -RTMIN -x wvkbd-mobintl && exit 0
+D=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+for s in $(ls -t "$D"/wayland-*.lock 2>/dev/null); do
+  # a running compositor holds its lock; one that is gone may have left the file
+  flock -n "$s" true && continue
+  s=${s##*/}
+  WAYLAND_DISPLAY=${s%.lock} setsid wvkbd-mobintl -L 260 </dev/null >/dev/null 2>&1 & k=$!
+  sleep 0.5; kill -0 $k 2>/dev/null; exit
+done
+exit 1

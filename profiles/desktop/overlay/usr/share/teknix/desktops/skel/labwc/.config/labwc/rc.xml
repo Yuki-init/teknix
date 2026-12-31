@@ -3,7 +3,7 @@
 <labwc_config>
   <theme><cornerRadius>6</cornerRadius><font><name>sans</name><size>11</size></font></theme>
   <!-- RP4 Pro touchscreen: follows the rotated panel; a tap is a click -->
-  <touch deviceName="Hynitron cst3xx Touchscreen" mapToOutput="DSI-1" mouseEmulation="yes" />
+  <touch deviceName="Hynitron cst3xx Touchscreen" mapToOutput="DSI-1" />
   <keyboard>
     <default />
     <!-- the volume keys (labwc's defaults have none) -->
@@ -14,6 +14,10 @@
     <keybind key="W-d"><action name="Execute" command="wmenu-run" /></keybind>
     <keybind key="W-space"><action name="ShowMenu" menu="root-menu" /></keybind>
     <keybind key="W-q"><action name="Close" /></keybind>
+    <!-- a handheld's gamepad sends these (RP4 Pro: rp4-padmouse): Home closes, L1/R1 go through the windows -->
+    <keybind key="W-w"><action name="Close" /></keybind>
+    <keybind key="W-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="W-S-Tab"><action name="PreviousWindow" /></keybind>
   </keyboard>
   <mouse>
     <default />

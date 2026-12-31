@@ -1,15 +1,27 @@
-# desktop profile hooks for builder/build-image.sh: Omarchy's Hyprland desktop.
+# desktop profile hooks for builder/build-image.sh.
+# DESKTOP: the desktop the image comes with, an entry of overlay/usr/share/teknix/desktops (TEKNIX_DESKTOP overrides).
+# Any other can be installed on the device (teknix-tools > Frontend & desktop).
+DESKTOP=${TEKNIX_DESKTOP:-xfce}
+DESKTOP_CONF=$T/profiles/desktop/overlay/usr/share/teknix/desktops/$DESKTOP.conf
+[ -f "$DESKTOP_CONF" ] || { echo "no desktop $DESKTOP ($DESKTOP_CONF)"; exit 1; }
 
 configure() {
-  # the desktop switcher (teknix-desktop-switch): Omarchy is the installed desktop, and this list is what it removes
-  # when another desktop replaces it
-  list "$L/packages.txt" > "$R/usr/share/teknix/desktops/omarchy.packages"
-  mkdir -p "$R/var/lib/teknix/desktop"; echo omarchy > "$R/var/lib/teknix/desktop/current"
-  # minimal app menus (/usr/share/teknix/launchers.keep); the pacman hook keeps them so after updates
-  in_root /usr/local/bin/teknix-launchers
+  local type=wayland; grep -qx 'DISPLAYS=x11' "$DESKTOP_CONF" && type=x11
+  mkdir -p "$R/var/lib/teknix/desktop"; echo "$DESKTOP" > "$R/var/lib/teknix/desktop/current"
+  echo "XDG_SESSION_TYPE=$type" > "$R/var/lib/teknix/desktop/session.env"
 }
 
 user_setup() {
+  if [ "$DESKTOP" = omarchy ]; then omarchy_setup; return; fi
+  # as teknix-desktop-switch does on the device (step 6)
+  local d=/usr/share/teknix/desktops setup
+  rm -rf "${H:?}/.config/hypr"   # the board's, for Omarchy: the switcher takes it from /usr/share/teknix/home
+  [ -d "$R$d/skel/$DESKTOP" ] && as_alarm cp -rn --no-preserve=ownership "$d/skel/$DESKTOP/." /home/alarm/
+  setup=$(SETUP=; . "$DESKTOP_CONF"; echo "$SETUP")
+  [ -z "$setup" ] || as_alarm bash -c "cd; $setup" || { echo "$DESKTOP: its SETUP failed"; exit 1; }
+}
+
+omarchy_setup() {
   # Omarchy's default keyring (no password, as its installer makes it): without it the first app that stores a
   # secret asks for a new keyring password at every desktop start
   as_alarm bash /usr/share/omarchy/install/user/default-keyring.sh
