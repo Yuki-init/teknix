@@ -1,0 +1,3 @@
+# GPU time per program (the DRM fdinfo's drm-engine-* counters), which MangoHud's GPU load reads: the panfrost driver
+# counts it only with profiling on. A small cost (the GPU's cycle counters run), for a GPU load that reads at all.
+ACTION=="bind", SUBSYSTEM=="platform", DRIVER=="panfrost", ATTR{profiling}="1"
