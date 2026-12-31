@@ -3,6 +3,10 @@
 [Match]
 Name=usb0
 
+# without this the device counts as offline while no cable is in, and systemd-timesyncd never sets the clock
+[Link]
+RequiredForOnline=no
+
 [Network]
 Address=10.55.0.1/24
 DHCPServer=yes
