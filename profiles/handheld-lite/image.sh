@@ -23,6 +23,11 @@ configure() {
 user_setup() {
   mkdir -p "$H/.config/retroarch/cores" "$H/.config/retroarch/system"
   local c; for c in $BUILDBOT_CORES; do install -m644 "$CORES/${c}_libretro.so" "$H/.config/retroarch/cores/"; done
+  # RetroArch knows a core's details only from its core folder (libretro_directory), and crashes when asked for its
+  # status with any other core (GET_STATUS, as YukiLaunch's game menu does): links there
+  for c in $BUILDBOT_CORES; do
+    [ -e "$R/usr/lib/libretro/${c}_libretro.so" ] || ln -s "/home/alarm/.config/retroarch/cores/${c}_libretro.so" "$R/usr/lib/libretro/"
+  done
   chown -R 1000:1000 "$H/.config/retroarch"
   # ES-DE's empty ROM folder for every system
   as_alarm es-de --create-system-dirs > "$OUT/esde.log" 2>&1 || true

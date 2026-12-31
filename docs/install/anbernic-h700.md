@@ -74,8 +74,13 @@ SimpleMenu appears.
 |---|---|
 | A / B | choose / go back in the menus |
 | Start (in SimpleMenu) | SimpleMenu's settings: theme, and the emulator for a game |
-| Select + Start (in a game) | quit the game and go back to the menu |
-| Menu (in a game) | RetroArch's menu: save states, settings, quit |
+| Select + Start, twice (in a game) | quit the game and go back to the menu |
+| Select + X (in a game) | RetroArch's menu: save states, settings, quit |
+| Select + R1 / L1 (in a game) | save / load a state |
+| Select + R2 (in a game) | fast forward, while held |
+| Select + B, twice (in a game) | reset the game |
+| Select + Y (in a game) | show the frames per second |
+| Select + A (in a game) | screenshot |
 | Power button, tap | sleep; tap again to wake. Clamshells also sleep when you close the lid. |
 | Volume buttons | volume |
 

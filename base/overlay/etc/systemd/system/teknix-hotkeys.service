@@ -1,0 +1,12 @@
+[Unit]
+Description=TekNix: button combinations for brightness, Wi-Fi, ... (/usr/local/bin/teknix-hotkeys)
+ConditionPathExists=/etc/teknix/hotkeys.conf
+After=teknix-joypad.service
+
+[Service]
+ExecStart=/usr/local/bin/teknix-hotkeys
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

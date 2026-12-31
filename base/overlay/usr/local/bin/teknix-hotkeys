@@ -1,0 +1,241 @@
+#!/usr/bin/python3 -I
+"""teknix-hotkeys: button combinations that work everywhere on the device (front end, games, desktop).
+
+  Home + Volume up / down            screen brightness (every built-in panel)
+  Start + Volume up / down           power LED on / off (boards that name one)
+  Home + Start + Volume up / down    Wi-Fi on / off
+  L1 + Start + Select                closes the game or program the front end started
+  L1 + Select + B                    touchscreen off / on (on again after a restart)
+
+RetroArch's own (Home + Start, R1, ...) are in the board's button map, ~/.config/retroarch/autoconfig.
+
+Run by teknix-hotkeys.service as root, on boards with /etc/teknix/hotkeys.conf (shell-style lines):
+  PAD="Anbernic RG DS Gamepad"       the gamepad, as in /proc/bus/input/devices; read, never grabbed
+  HOME_KEY="0x66"                    its Home button's key code
+  VOLUME="gpio-keys-volume"          the device with the volume keys
+  TOUCH="Goodix"                     what the touchscreens' names start with
+  LED="green:power"                  the LED in /sys/class/leds (none: no LED shortcut)
+
+The volume device is grabbed, and its keys passed on through a virtual one ("TekNix volume keys"), so that the
+volume stays put while Home or Start is held. When this ends, the kernel lets go of it and the keys work as before.
+Only the standard library: ioctl numbers and structs are Linux's (64-bit layouts).
+"""
+import fcntl, glob, os, select, shlex, signal, struct, subprocess, sys, time
+
+CONF = "/etc/teknix/hotkeys.conf"
+EVENT = struct.Struct("llHHi")                     # struct input_event: timeval, type, code, value
+EV_SYN, EV_KEY = 0, 1
+VOL_DOWN, VOL_UP = 114, 115
+SOUTH, L1, SELECT, START = 0x130, 0x136, 0x13a, 0x13b
+KEY_BYTES = 0x300 // 8
+EVIOCGRAB, EVIOCGKEY = 0x40044590, 0x80004518 | KEY_BYTES << 16
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_SETUP, UI_DEV_CREATE = 0x40045564, 0x40045565, 0x405c5503, 0x5501
+REPEAT_DELAY, REPEAT_EVERY = 0.4, 0.12             # s: a held volume key, for the brightness
+KILL_AFTER = 5.0                                   # s a program gets to save and end
+FRONTENDS = ("yukilaunch", "es-de", "pegasus-fe", "simplemenu")
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def settings():
+    conf = {}
+    with open(CONF) as f:
+        for line in f:
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                conf[k.strip()] = " ".join(shlex.split(v, comments=True))
+    return conf
+
+
+def read(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def write(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(str(value))
+    except OSError as e:
+        log(f"{path}: {e}")
+
+
+def find(name):
+    for d in glob.glob("/sys/class/input/event*"):
+        try:
+            if read(f"{d}/device/name") == name:
+                return "/dev/input/" + os.path.basename(d)
+        except OSError:
+            pass
+    return None
+
+
+def held_keys(fd):
+    buf = fcntl.ioctl(fd, EVIOCGKEY, bytes(KEY_BYTES))
+    return {i for i in range(KEY_BYTES * 8) if buf[i // 8] >> (i % 8) & 1}
+
+
+def brightness(up):
+    for d in glob.glob("/sys/class/backlight/*"):
+        try:
+            top, now = int(read(f"{d}/max_brightness")), int(read(f"{d}/brightness"))
+        except (OSError, ValueError):
+            continue
+        # 5 % a step, 1 % near the dark end; never off
+        pct = now * 100 / top
+        step = 5 if pct > (9.5 if up else 10.5) else 1
+        new = round(top * max(1, min(100, round(pct) + (step if up else -step))) / 100)
+        write(f"{d}/brightness", max(1, new))
+
+
+def led(name, on):
+    d = f"/sys/class/leds/{name}"
+    try:
+        write(f"{d}/brightness", read(f"{d}/max_brightness") if on else 0)
+    except OSError as e:
+        log(f"LED: {e}")
+
+
+def wifi(on):
+    log("Wi-Fi " + ("on" if on else "off"))
+    subprocess.Popen(["nmcli", "radio", "wifi", "on" if on else "off"], stdin=subprocess.DEVNULL)
+
+
+def touch(prefix):
+    paths = []
+    for d in glob.glob("/sys/class/input/input*"):
+        try:
+            if read(f"{d}/name").startswith(prefix):
+                paths.append(f"{d}/inhibited")
+        except OSError:
+            pass
+    if paths:
+        off = read(paths[0]) == "0"
+        for p in paths:
+            write(p, int(off))
+        log("touchscreen " + ("off" if off else "on"))
+
+
+def processes():
+    """{pid: (start time, parent pid, name, command line)}"""
+    procs = {}
+    for d in glob.glob("/proc/[0-9]*"):
+        try:
+            stat, cmd = read(f"{d}/stat"), read(f"{d}/cmdline").replace("\0", " ")
+        except OSError:
+            continue
+        name, rest = stat[stat.index("(") + 1:stat.rindex(")")], stat[stat.rindex(")") + 2:].split()
+        procs[int(os.path.basename(d))] = (rest[19], int(rest[1]), name, cmd)
+    return procs
+
+
+def close_game():
+    """Ends what the front end started; returns {pid: start time} to kill if it is still there later."""
+    procs = processes()
+    todo = [pid for pid, p in procs.items() if p[2] in FRONTENDS]
+    found = {}
+    while todo:
+        parent = todo.pop()
+        for pid, (start, ppid, name, cmd) in procs.items():
+            # TekNix's own tools (an update, say) are not to be ended halfway: their pages have a way out
+            if ppid == parent and pid not in found and "/ROMs/tools/" not in cmd and "teknix-" not in cmd:
+                found[pid] = start
+                todo.append(pid)
+    if found:
+        log("closing " + ", ".join(sorted({procs[p][2] for p in found})))
+    for pid in found:
+        end(pid, signal.SIGTERM)
+    return found
+
+
+def end(pid, sig):
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def main():
+    conf = settings()
+    home = int(conf["HOME_KEY"], 0)
+    pad = vol = None
+    while not (pad and vol):                       # the merged pad appears once teknix-joypad runs
+        pad, vol = find(conf["PAD"]), find(conf["VOLUME"])
+        if not (pad and vol):
+            time.sleep(1)
+    pad_fd = os.open(pad, os.O_RDONLY | os.O_NONBLOCK)
+    vol_fd = os.open(vol, os.O_RDONLY | os.O_NONBLOCK)
+
+    ui = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    fcntl.ioctl(ui, UI_SET_EVBIT, EV_KEY)
+    for k in (VOL_DOWN, VOL_UP):
+        fcntl.ioctl(ui, UI_SET_KEYBIT, k)
+    fcntl.ioctl(ui, UI_DEV_SETUP, struct.pack("HHHH80sI", 6, 0x5458, 2, 1, b"TekNix volume keys", 0))
+    fcntl.ioctl(ui, UI_DEV_CREATE)
+    fcntl.ioctl(vol_fd, EVIOCGRAB, 1)
+    log(f"gamepad {pad}, volume keys {vol}")
+
+    def pass_on(code, value):
+        os.write(ui, EVENT.pack(0, 0, EV_KEY, code, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+
+    passed = set()                                 # volume keys down on the virtual device
+    dimming = None                                 # the volume key held for the brightness
+    next_step = kill_at = 0.0
+    closing = {}
+    while True:
+        now, wait = time.monotonic(), None
+        if dimming:
+            wait = max(0.0, next_step - now)
+        if closing:
+            wait = min(wait if wait is not None else KILL_AFTER, max(0.0, kill_at - now))
+        ready = select.select([pad_fd, vol_fd], [], [], wait)[0]
+        for fd in ready:
+            data = os.read(fd, EVENT.size * 64)    # a device that went away raises: systemd starts this again
+            for off in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, typ, code, value = EVENT.unpack_from(data, off)
+                if typ != EV_KEY or value == 2:
+                    continue
+                if fd == pad_fd:
+                    if value != 1:
+                        continue
+                    down = held_keys(pad_fd) | {code}
+                    if code in (L1, START, SELECT) and {L1, START, SELECT} <= down:
+                        closing, kill_at = close_game(), time.monotonic() + KILL_AFTER
+                    elif code in (L1, SELECT, SOUTH) and {L1, SELECT, SOUTH} <= down and conf.get("TOUCH"):
+                        touch(conf["TOUCH"])
+                elif code in (VOL_DOWN, VOL_UP):
+                    if value == 0:
+                        if code == dimming:
+                            dimming = None
+                        if code in passed:
+                            passed.discard(code)
+                            pass_on(code, 0)
+                        continue
+                    down = held_keys(pad_fd)
+                    if home in down and START in down:
+                        wifi(code == VOL_UP)
+                    elif home in down:
+                        brightness(code == VOL_UP)
+                        dimming, next_step = code, time.monotonic() + REPEAT_DELAY
+                    elif START in down and conf.get("LED"):
+                        led(conf["LED"], code == VOL_UP)
+                    else:
+                        passed.add(code)
+                        pass_on(code, 1)
+        now = time.monotonic()
+        if dimming and now >= next_step:
+            brightness(dimming == VOL_UP)
+            next_step = now + REPEAT_EVERY
+        if closing and now >= kill_at:
+            procs = processes()
+            for pid, start in closing.items():
+                if pid in procs and procs[pid][0] == start:   # not a new process with the same number
+                    log(f"still there, killing {procs[pid][2]}")
+                    end(pid, signal.SIGKILL)
+            closing = {}
+
+
+if __name__ == "__main__":
+    sys.exit(main())
