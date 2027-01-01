@@ -5,6 +5,7 @@ the git tag (`v20261227`). The images record it as `IMAGE_VERSION` in `/usr/lib/
 
 | Version | Images | Notes |
 |---|---|---|
+| [20270101](20270101.md) | Retroid Pocket 4 Pro, Anbernic RG DS, Anbernic H700 | the RG DS is new; the same shortcuts on every device |
 | [20261227](20261227.md) | Anbernic H700 (20261226), Retroid Pocket 4 Pro | first release |
 
 ## Making one
