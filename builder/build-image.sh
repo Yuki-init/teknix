@@ -254,8 +254,8 @@ run_hooks user_setup
 [ -x "$R/usr/bin/teknix-rebrand" ] && { in_root teknix-rebrand >> "$LOG" 2>&1 || echo "teknix-rebrand: exit $?, see ${LOG#"$T"/}"; }
 
 # --- version: the build day (UTC), YYYYMMDD, or TEKNIX_VERSION. In os-release (IMAGE_VERSION) and in
-# out/<board>/teknix-<board>.version, which builder/release.sh names the release files after. btrfs boards keep their
-# system subvolume's own YYYYMMDD.HHMM version below (several builds a day can live side by side on one card).
+# out/<board>/teknix-<board>.version, which builder/release.sh names the release files after. btrfs boards add the
+# build's time below, YYYYMMDD.HHMM (several builds a day can live side by side on one card).
 RV=${TEKNIX_VERSION:-$(date -u +%Y%m%d)}
 [[ $RV =~ ^[0-9]{8}(\.[0-9]+)?$ ]] || { echo "TEKNIX_VERSION=$RV: want YYYYMMDD"; exit 1; }
 echo "$RV" > "$OUT/teknix-$BOARD.version"
@@ -279,7 +279,7 @@ if [ "${ROOT_FS:-ext4}" = btrfs ]; then
   #   @var, @home       writable subvolumes, seeded with the tree's /var and /home
   # The board's initramfs (m9 and later) mounts the system read-write because of usr/lib/teknix/writable-system;
   # without that file (images up to 20261225) it mounts it read-only and lays /etc's changes (in @var) over it.
-  V=$(date -u +%Y%m%d.%H%M); S=$W/btrfs-$BOARD; rm -rf "$S"; mkdir -p "$S/system"
+  V=${RV%%.*}.$(date -u +%H%M); S=$W/btrfs-$BOARD; rm -rf "$S"; mkdir -p "$S/system"
   # what the system is, for teknix-layer's add-ons (systemd-sysext matches IMAGE_ID and IMAGE_VERSION)
   sed -i '/^IMAGE_\(ID\|VERSION\)=/d' "$R/usr/lib/os-release"
   printf 'IMAGE_ID=teknix-%s\nIMAGE_VERSION=%s\n' "$BOARD" "$V" >> "$R/usr/lib/os-release"
