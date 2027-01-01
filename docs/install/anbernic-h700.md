@@ -103,7 +103,7 @@ Games go in the `ROMs` folder of user `alarm` (`/home/alarm/ROMs`), in one folde
 `pcenginecd`, `ngp`, `ngpc`, `psx`, `psp`, `ports`. BIOS files go in `/home/alarm/.config/retroarch/system`. The menu
 reads the folders each time it starts.
 
-The system partition uses Linux's ext4, which Windows and macOS cannot open. Copy games over the network instead,
+The card's other partitions use Linux's ext4, which Windows and macOS cannot open. Copy games over the network instead,
 over Wi-Fi or a USB cable:
 
 1. **Give TekNix your SSH key.** It accepts SSH keys only, never passwords. Put your public key, for example
@@ -115,7 +115,7 @@ over Wi-Fi or a USB cable:
    [FileZilla](https://filezilla-project.org/), using your key. On macOS and Linux, `scp`, for example
    `scp *.gba alarm@10.55.0.1:ROMs/gba/`.
 
-A Linux computer can also open the card's second partition directly.
+A Linux computer can also open the card's third partition, `teknix-homepart`, directly.
 
 ## Accounts
 

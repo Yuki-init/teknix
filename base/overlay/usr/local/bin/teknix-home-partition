@@ -38,7 +38,10 @@ eval "$(blkid -p -O $((home * 512)) -o export "$disk" 2>/dev/null | grep -E '^(T
   # the stamp says at the next start that what is there is not a home to keep, but a half-made one to make again.
   mkdir -p "${STAMP%/*}"; : > "$STAMP"; sync -f "$STAMP"; exit 0
 }
-size=$(((sectors - 34 - home + 1) / 8 * 8))                 # to the last sector GPT allows, in whole 4 KiB blocks
+# to the last sector GPT allows, in whole 4 KiB blocks. The backup table at the end of the card is as long as the first:
+# 32 sectors for the usual 128 entries, fewer on the H700 (U-Boot sits in the way), and its header is one more
+n=$(sfdisk -d "$disk" 2>/dev/null | sed -n 's/^table-length: *//p'); n=${n:-128}
+size=$(((sectors - 1 - (n + 3) / 4 - home) / 8 * 8))
 if [ $((fs_FSLASTBLOCK * (fs_FSBLOCKSIZE / 512))) -gt "$size" ]; then
   # never format over it: no partition from repart either, and the system starts with its own /home
   echo "there is a TekNix home at sector $home, but it is larger than this card: left alone" >&2

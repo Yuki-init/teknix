@@ -68,10 +68,10 @@ chooses the game menu. With **YukiLaunch**, the bottom screen becomes a touch me
 Games go in `/home/alarm/ROMs`, one folder per system, with ES-DE's folder names (each folder has a `systeminfo.txt`
 that names the system and the file types). BIOS files go in `/home/alarm/.config/retroarch/system`.
 
-The card's system partition is ext4, which Windows and macOS cannot open. On a Linux computer, either copy the games to
-`home/alarm/ROMs` on the card directly, or set up SSH once and copy over the network from then on:
+The card's partitions are ext4, which Windows and macOS cannot open. On a Linux computer, either copy the games to
+`alarm/ROMs` on the card's `teknix-homepart` partition (it is there after the first start), or set up SSH once and copy over the network from then on:
 
-1. As root, put your public SSH key into a file called `boot/authorized_keys` on the card. TekNix adds it for the users
+1. As root, put your public SSH key into a file called `boot/authorized_keys` on the card's `teknix` partition. TekNix adds it for the users
    `alarm` and `root` at its next start. It accepts SSH keys only, never passwords.
 2. Over Wi-Fi, Tools > Network Info shows the address. Over USB it is `10.55.0.1`; only one of the two USB-C ports
    connects to a computer, so try the other one if nothing appears.
