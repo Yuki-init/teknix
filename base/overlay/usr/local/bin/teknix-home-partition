@@ -1,0 +1,46 @@
+#!/bin/bash
+# teknix-home-partition: /home on a partition of its own, behind the system's (boards with SYSTEM_GB in board.conf).
+# Runs before systemd-repart at every start (the image's drop-in for systemd-repart.service) and does nothing once the
+# partition is there. repart makes it at the first start: the system's partition grows to its fixed size
+# (/etc/repart.d/50-root.conf) and /home gets the rest (60-home.conf), with the image's /home copied into it.
+# Before that, this script looks where /home would start:
+#   - a TekNix home is there already (a new image was written over an older system): it is put back in the partition
+#     table as it is, so repart does not make a new one over it. Any program that writes images keeps /home that way.
+#     To start clean instead: builder/write-card.sh without --keep-home, or before writing, on the device:
+#     sudo e2label /dev/disk/by-partlabel/teknix-homepart old
+#   - the card is too small for both (under about 12 GB): one partition for everything, as on images up to 20270101.
+set -euo pipefail
+LABEL=teknix-homepart                                       # not "teknix-home": that is the second card's (teknix-home-card)
+TYPE=933ac7e1-2eb4-4f13-b844-0e14e2aef915                   # GPT type "Linux home"
+MIN=$((1024 * 2048))                                        # the least /home gets, in sectors: 1 GiB
+ROOTC=/etc/repart.d/50-root.conf HOMEC=/etc/repart.d/60-home.conf
+[ -f "$HOMEC" ] || exit 0
+uuid=$(sed -n 's/^UUID=//p' "$HOMEC"); gb=$(sed -n 's/^SizeMaxBytes=\([0-9]*\)G$/\1/p' "$ROOTC")
+[ -n "$uuid" ] && [ -n "$gb" ] || { echo "no UUID or size in /etc/repart.d: nothing done" >&2; exit 0; }
+
+s=$(readlink -f "/sys/dev/block/$(stat -c %Hd:%Ld /)")
+[ -f "$s/partition" ] || exit 0
+disk=/dev/$(basename "${s%/*}"); sectors=$(cat "${s%/*}/size")
+home=$(($(cat "$s/start") + gb * 2097152))                  # where /home starts (512-byte sectors)
+sfdisk -d "$disk" 2>/dev/null | grep -qi "uuid=$uuid" && exit 0
+
+if [ $((home + MIN + 34)) -gt "$sectors" ]; then
+  echo "$disk is too small for a home partition: everything stays on one"
+  printf '[Partition]\nType=root\n' > "$ROOTC"; rm -f "$HOMEC"
+  sed -i "/^PARTUUID=$uuid[[:space:]]/d" /etc/fstab
+  exit 0
+fi
+
+eval "$(blkid -p -O $((home * 512)) -o export "$disk" 2>/dev/null | grep -E '^(TYPE|LABEL|FSBLOCKSIZE|FSLASTBLOCK)=[A-Za-z0-9_-]+$' | sed 's/^/fs_/')"
+[ "${fs_TYPE:-}" = ext4 ] && [ "${fs_LABEL:-}" = "$LABEL" ] || exit 0
+size=$(((sectors - 34 - home + 1) / 8 * 8))                 # to the last sector GPT allows, in whole 4 KiB blocks
+if [ $((fs_FSLASTBLOCK * (fs_FSBLOCKSIZE / 512))) -gt "$size" ]; then
+  # never format over it: no partition from repart either, and the system starts with its own /home
+  echo "there is a TekNix home at sector $home, but it is larger than this card: left alone" >&2
+  mv "$HOMEC" "$HOMEC.off"; exit 0
+fi
+# the backup partition table belongs at the end of the card, not of the image
+sfdisk -q --no-reread --no-tell-kernel --relocate gpt-bak-std "$disk"
+echo "start=$home, size=$size, type=$TYPE, uuid=$uuid, name=$LABEL" | sfdisk -q --no-reread --force --append "$disk"
+[ -b "/dev/disk/by-partuuid/$uuid" ] || partx -u "$disk" || true
+echo "kept the home partition that was on $disk (sector $home)"

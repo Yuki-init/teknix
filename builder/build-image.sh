@@ -212,8 +212,23 @@ PARTUUID=$ROOT_PARTUUID  /     ext4   rw,noatime,x-systemd.growfs 0      1
 EOF
 fi
 if [ "${BOOT_METHOD#uboot-}" != "$BOOT_METHOD" ]; then
-  # grow the root partition into the rest of the card at first boot (then x-systemd.growfs grows the filesystem)
-  mkdir -p "$R/etc/repart.d"; printf '[Partition]\nType=root\n' > "$R/etc/repart.d/50-root.conf"
+  # at first boot systemd-repart grows the root partition (then x-systemd.growfs the filesystem): into the rest of the
+  # card, or, with SYSTEM_GB in board.conf, to that size, with /home on a partition of its own behind it. The image's
+  # /home is copied into it and also stays on the root partition: the system starts with that if the partition is lost.
+  # teknix-home-partition runs first: a home that is there already, from an older system on the card, is kept.
+  mkdir -p "$R/etc/repart.d" "$R/etc/systemd/system/systemd-repart.service.d"
+  if [ -n "${SYSTEM_GB:-}" ]; then
+    HOME_PARTUUID=$(cat /proc/sys/kernel/random/uuid)
+    printf '[Partition]\nType=root\nSizeMinBytes=%sG\nSizeMaxBytes=%sG\n' "$SYSTEM_GB" "$SYSTEM_GB" > "$R/etc/repart.d/50-root.conf"
+    printf '[Partition]\nType=home\nLabel=teknix-homepart\nUUID=%s\nFormat=ext4\nCopyFiles=/home:/\nSizeMinBytes=1G\n' \
+      "$HOME_PARTUUID" > "$R/etc/repart.d/60-home.conf"
+    # nofail, but still before the services that use /home
+    echo "PARTUUID=$HOME_PARTUUID  /home ext4   rw,noatime,nofail,x-systemd.growfs,x-systemd.device-timeout=30s,x-systemd.after=systemd-repart.service,x-systemd.before=local-fs.target 0 2" >> "$R/etc/fstab"
+    # no "-": should it fail, repart must not run, or it could make a new home over the one that is there
+    printf '[Service]\nExecStartPre=/usr/local/bin/teknix-home-partition\n' > "$R/etc/systemd/system/systemd-repart.service.d/20-teknix-home.conf"
+  else
+    printf '[Partition]\nType=root\n' > "$R/etc/repart.d/50-root.conf"
+  fi
   # --discard=no: by default repart also discards the free space around partitions, which on an SD card zeroes the gap
   # between the GPT and the root partition, where U-Boot lives: the card boots once and then never again
   mkdir -p "$R/etc/systemd/system/systemd-repart.service.d"
