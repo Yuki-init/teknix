@@ -49,9 +49,10 @@ Our tree (7.4) already carries the four mainline DTs, so one tree could build al
   config; U-Boot boards: nothing beyond the files) -> mark the boot as pending; a failed boot falls back.
 - Omarchy migrations: listed, and only the ones on an approved list (desktop config) are run.
 - Replaces `rp4-update`.
-- Started 2026-12-27: `[teknix]` is the GitHub release `repo-aarch64` of teknix-packages (`repo.sh`, signed with the
-  key in `keys/`), for now only the optional components' packages (`repo.txt`). Images trust the key and list the repo
-  when `keys/teknix-packages.asc` exists.
+- `[teknix]` is the GitHub release `repo-aarch64` of teknix-packages (`repo.sh`, signed with the key in `keys/`). Images
+  trust the key and list the repo when `keys/teknix-packages.asc` exists.
+- Since 2027-01-01 pacman updates everything TekNix adds (docs/updates.md), except PortMaster, which updates itself. Left:
+  the kernels with their modules, the RP4 Pro's GPU driver, and the snapshot.
 
 ## Optional components (`teknix-component`)
 
