@@ -14,6 +14,7 @@ set -euo pipefail
 T=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 1 ] || { echo "usage: $0 <board>..."; exit 2; }
 V=
+[ "${TEKNIX_DEV:-0}" != 1 ] || { echo "TEKNIX_DEV is set: not for a release"; exit 1; }
 for b in "$@"; do
   O=$T/out/$b
   for f in "teknix-$b.img" "teknix-$b.img.sha256" "teknix-$b.version" "teknix-$b-root.packages"; do

@@ -1,0 +1,7 @@
+# RetroArch cores from the libretro buildbot, as packages: not in the repos, or the repo's package does not work here
+# (DS games over both panels: sway.d/rgds.conf; the others are the ones ES-DE starts NES, Famicom Disk, PC Engine and
+# SuperGrafx games with)
+libretro-melondsds-buildbot          libretro-buildbot
+libretro-mesen-buildbot              libretro-buildbot
+libretro-beetle-pce-buildbot         libretro-buildbot
+libretro-beetle-supergrafx-buildbot  libretro-buildbot

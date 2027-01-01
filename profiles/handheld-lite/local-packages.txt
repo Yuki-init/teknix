@@ -14,3 +14,6 @@ teknix-frontend-pegasus    teknix-frontends
 teknix-frontend-simplemenu teknix-frontends
 teknix-frontend-retroarch  teknix-frontends
 teknix-frontend-yukilaunch teknix-frontends
+# RetroArch cores from the libretro buildbot, as packages: not in the repos, or the repo's package does not work here
+libretro-pcsx-rearmed-buildbot  libretro-buildbot
+libretro-beetle-ngp-buildbot    libretro-buildbot

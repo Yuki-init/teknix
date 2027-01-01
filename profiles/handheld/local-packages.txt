@@ -1,5 +1,5 @@
 # Our builds for the handheld profile (recipes and builds in the teknix-packages repo); the newest file of each is installed
-# with pacman -U. gamescope and mangohud are also in the repos: IgnorePkg keeps ours.
+# with pacman -U. gamescope and mangohud are also in the other repos: [teknix] comes first.
 # name              recipe (teknix-packages/...)
 freeimage           freeimage
 emulationstation-de es-de-rp4

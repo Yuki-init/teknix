@@ -8,3 +8,6 @@ yukilaunch                 yukilaunch
 yukilaunch-themes          yukilaunch-themes
 teknix-frontend-yukilaunch teknix-frontends
 teknix-portmaster          teknix-portmaster
+# RetroArch cores from the libretro buildbot, as packages: not in the repos, or the repo's package does not work here
+libretro-pcsx-rearmed-buildbot  libretro-buildbot
+libretro-beetle-ngp-buildbot    libretro-buildbot

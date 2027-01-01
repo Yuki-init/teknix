@@ -1,0 +1,4 @@
+# RetroArch cores from the libretro buildbot, as packages: not in the repos, or the repo's package does not work here
+# (the repos' libretro-dolphin crashes)
+libretro-dolphin-buildbot        libretro-buildbot
+libretro-mame2003-plus-buildbot  libretro-buildbot

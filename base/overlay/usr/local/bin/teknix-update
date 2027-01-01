@@ -1,11 +1,13 @@
 #!/bin/bash
 # TekNix system update, run as root by teknix-update.service (launcher: "Update System (TekNix)").
-# - pacman -Syu with Omarchy's documented bypass: `omarchy update` would also run Omarchy's migrations, snapshots and
+# - pacman -Sy and -Su with Omarchy's documented bypass: `omarchy update` would also run Omarchy's migrations, snapshots and
 #   boot-image steps, which are written for a stock Omarchy laptop.
-# - IgnorePkg keeps our patched builds (gamescope, mangohud); the update stops if one of them is installed and the
-#   IgnorePkg line no longer names it.
+# - Everything TekNix adds comes from the [teknix] repo, above the others: its scripts and settings (teknix-system-*),
+#   RetroArch cores, frontends, patched builds. Only PortMaster updates itself.
+# - gamescope and mangohud are patched builds of packages the other repos have too: the update stops if [teknix] does not
+#   list one that is installed, and takes them out of IgnorePkg (which froze them on images up to 20270101).
 # - New Omarchy migrations are listed, never run: read them, then run `omarchy-migrate` as alarm if wanted.
-# Still to come (docs/PLAN.md "Updates"): the [teknix] repo, a snapshot first, and the board's boot step.
+# Still to come (docs/PLAN.md "Updates"): a snapshot first, and the board's boot step.
 set -uo pipefail
 # board.conf also holds build settings; read only the device name, without set -u
 BOARD_NAME=$(set +u; . /etc/teknix/board.conf >/dev/null 2>&1; echo "${BOARD_NAME:-}")
@@ -15,16 +17,17 @@ if [ ! -w / ]; then
   echo "System updates for it are still to come (docs/immutable.md, step 3). Nothing was changed."
   exit 1
 fi
-ignored=" $(sed -n 's/^IgnorePkg *= *//p' /etc/pacman.conf | tr '\n' ' ') "
+pacman -Sy || { echo "STOP: could not get the package lists (no network?). Nothing was changed."; exit 1; }
+ours=" $(pacman -Slq teknix 2>/dev/null | tr '\n' ' ') "
 for p in gamescope mangohud; do
   pacman -Q "$p" >/dev/null 2>&1 || continue
-  case $ignored in *" $p "*) ;; *)
-    echo "STOP: /etc/pacman.conf IgnorePkg does not name $p; an update would replace TekNix's patched build."
+  case $ours in *" $p "*) sed -i -E "/^IgnorePkg/{s/([ =])$p( |\$)/\1\2/;s/^IgnorePkg *= *\$/#IgnorePkg   =/}" /etc/pacman.conf ;; *)
+    echo "STOP: the [teknix] repo does not list $p; an update would replace TekNix's patched build. Nothing was changed."
     exit 1 ;;
   esac
 done
 before=$(pacman -Q omarchy systemd glibc 2>/dev/null)
-OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syu --noconfirm --overwrite '/usr/share/libretro/info/*'
+OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Su --noconfirm --overwrite '/usr/share/libretro/info/*'
 rc=$?
 after=$(pacman -Q omarchy systemd glibc 2>/dev/null)
 echo

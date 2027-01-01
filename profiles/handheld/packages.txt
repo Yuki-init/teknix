@@ -1,5 +1,5 @@
-# handheld profile: gamescope + ES-DE + emulators. Never add libretro-dolphin (crashes; the buildbot core is used).
-# gamescope and mangohud are our patched builds (local-packages.txt), kept by IgnorePkg.
+# handheld profile: gamescope + ES-DE + emulators. Never add libretro-dolphin (crashes; libretro-dolphin-buildbot is used).
+# gamescope and mangohud are our patched builds (local-packages.txt); updates of them come from [teknix].
 libretro-beetle-pce
 libretro-beetle-pce-fast
 libretro-beetle-psx

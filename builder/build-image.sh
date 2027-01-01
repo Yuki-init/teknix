@@ -81,6 +81,11 @@ for l in "${LAYERS[@]}"; do
     LOCAL+=("/run/pkgs/$(basename "$f")")
   done < <(list "$l/local-packages.txt")
 done
+# the layers' overlays, board.conf and home files come as the package teknix-system-<board> (teknix-packages/teknix-system),
+# so that pacman updates them on the device
+SYS=$(ls -t "$PKG/teknix-system-$BOARD"-[0-9]*-*.pkg.tar.* 2>/dev/null | grep -v '\.sig$' | head -1 || true)
+[ -n "$SYS" ] || { echo "missing teknix-system-$BOARD in $PKG (teknix-packages: ./build.sh -r teknix-system)"; exit 1; }
+LOCAL+=("/run/pkgs/$(basename "$SYS")")
 rm -rf "$R"; mkdir -p "$R"; chmod 755 "$R"
 bsdtar -xpf "$TARBALL" -C "$R"
 
@@ -111,12 +116,6 @@ pac -S omarchy-keyring
 # the tarball's kernel and initramfs tools; each board brings its own kernel (KERNEL_FAMILY)
 pac -Rdd linux-aarch64 mkinitcpio mkinitcpio-busybox
 PKGS=(); for l in "${LAYERS[@]}"; do [ -f "$l/packages.txt" ] && PKGS+=($(list "$l/packages.txt")); done
-# what TekNix itself needs, never removed when the desktop is switched (teknix-desktop-switch): every layer's list, and
-# the local packages (gamescope, frontends); not the desktop's own packages, added below
-mkdir -p "$R/usr/share/teknix"
-for l in "${LAYERS[@]}"; do
-  for f in packages.txt local-packages.txt; do [ ! -f "$l/$f" ] || list "$l/$f"; done
-done | sort -u > "$R/usr/share/teknix/protected-packages"
 # the desktop: the packages of its entry in the switcher's catalogue, groups as their packages
 if [ -n "${DESKTOP:-}" ]; then
   C=$T/profiles/desktop/overlay/usr/share/teknix/desktops
@@ -131,7 +130,7 @@ echo "installing ${#PKGS[@]} packages from the repos (log: ${LOG#"$T"/})"
 pac -Syu --needed --overwrite '/usr/share/libretro/info/*' "${PKGS[@]}"
 [ ${#LOCAL[@]} = 0 ] || pac -U --needed "${LOCAL[@]}"
 # [teknix] (teknix-packages/repo.sh): TekNix's own builds for the device, above [omarchy] so they win; the optional
-# components (teknix-component) come from it. Set up only now, so the image itself is made from out/ alone.
+# components (teknix-component) and every update of them come from it. Set up only now, so the image itself is made from out/ alone.
 if [ -f "$T/keys/teknix-packages.asc" ]; then
   cp "$T/keys/teknix-packages.asc" "$R/tmp/"; in_root pacman-key --add /tmp/teknix-packages.asc >/dev/null 2>&1
   in_root pacman-key --lsign-key "$(cat "$T/keys/teknix-packages.fpr")" >/dev/null 2>&1 \
@@ -149,8 +148,26 @@ if ! printf '%s\n' "${PKGS[@]}" | grep -qx linux-firmware && in_root pacman -Q l
   pac -Rns linux-firmware
   echo "linux-firmware removed: firmware from $(printf '%s\n' "${PKGS[@]}" | grep '^linux-firmware-' | tr '\n' ' ')"
 fi
-# the board, for the About box, teknix-update and the hooks below
-install -Dm644 "$BD/board.conf" "$R/etc/teknix/board.conf"
+# teknix-system-<board> must be these layers: an older one would put other files in the image than this tree has.
+# TEKNIX_DEV=1 (never for a release) copies the tree's files over it instead, to try changes without a commit.
+if [ "${TEKNIX_DEV:-0}" = 1 ]; then
+  for l in "${LAYERS[@]}"; do [ -d "$l/overlay" ] && put "$l/overlay" "$R"; done
+  install -Dm644 "$BD/board.conf" "$R/etc/teknix/board.conf"
+  for l in "${LAYERS[@]}"; do [ -d "$l/home" ] && put "$l/home" "$R/usr/share/teknix/home" 0; done
+  echo "TEKNIX_DEV: this tree's files over $(basename "$SYS")"
+else
+  X=$(mktemp -d "$W/layers.XXXX"); mkdir -p "$X/etc/teknix" "$X/usr/share/teknix/home"
+  for l in "${LAYERS[@]}"; do
+    [ ! -d "$l/overlay" ] || cp -a "$l/overlay/." "$X/"; [ ! -d "$l/home" ] || cp -a "$l/home/." "$X/usr/share/teknix/home/"
+  done
+  cp "$BD/board.conf" "$X/etc/teknix/"; old=
+  while read -r f; do
+    if [ -L "$X/$f" ]; then [ "$(readlink "$X/$f")" = "$(readlink "$R/$f")" ] || old+=" $f"
+    else cmp -s "$X/$f" "$R/$f" || old+=" $f"; fi
+  done < <(cd "$X" && find . \( -type f -o -type l \) -printf '%P\n')
+  rm -rf "$X"
+  [ -z "$old" ] || { echo "$(basename "$SYS") is not this tree (commit, set _commit in teknix-packages/teknix-system/PKGBUILD, build it; or TEKNIX_DEV=1):"; printf '  %s\n' $old | head -20; exit 1; }
+fi
 # U-Boot boards: kernel, device tree and modules from out/kernel-<family>; extlinux.conf for U-Boot's boot scan
 if [ "${BOOT_METHOD#uboot-}" != "$BOOT_METHOD" ]; then
   KVER=$(ls "$KOUT/modules/lib/modules")
@@ -219,7 +236,6 @@ fi
 echo "$BOARD" > "$R/etc/hostname"; ln -sf "/usr/share/zoneinfo/$TIMEZONE" "$R/etc/localtime"
 sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' "$R/etc/locale.gen"; in_root locale-gen >/dev/null; echo LANG=en_US.UTF-8 > "$R/etc/locale.conf"
 rm -f "$R"/etc/systemd/network/{en,eth}.network          # NetworkManager runs the network; a board adds its USB gadget
-for l in "${LAYERS[@]}"; do [ -d "$l/overlay" ] && put "$l/overlay" "$R"; done
 # services every board runs; a layer enables its own in its configure hook
 # one at a time: given a list, systemctl enables none of it when one unit is missing
 for u in systemd-networkd systemd-resolved systemd-timesyncd sshd seatd iwd NetworkManager avahi-daemon bluetooth \
@@ -238,9 +254,7 @@ for g in seat video input render audio; do in_root gpasswd -a alarm $g >/dev/nul
 mkdir -p "$R/var/lib/systemd/linger"; touch "$R/var/lib/systemd/linger/alarm"
 put "$R/etc/skel" "$H" 1000
 for l in "${LAYERS[@]}"; do [ -d "$l/home" ] && put "$l/home" "$H" 1000; done
-# the same files kept in the image, so teknix-desktop-switch can put a desktop's back (e.g. the board's Hyprland config)
-mkdir -p "$R/usr/share/teknix/home"
-for l in "${LAYERS[@]}"; do [ -d "$l/home" ] && put "$l/home" "$R/usr/share/teknix/home" 0; done
+# (teknix-system-<board> has the same files in /usr/share/teknix/home, for teknix-desktop-switch)
 if [ -n "${TEKNIX_AUTHORIZED_KEYS:-}" ]; then
   for d in "$H" "$R/root"; do mkdir -p "$d/.ssh"; sed 's/\r$//' "$TEKNIX_AUTHORIZED_KEYS" > "$d/.ssh/authorized_keys"; chmod 700 "$d/.ssh"; chmod 600 "$d/.ssh/authorized_keys"; done
 else
