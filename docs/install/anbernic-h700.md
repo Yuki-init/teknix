@@ -31,7 +31,9 @@ Only the RG35XX SP has been tried so far. The device trees for the other models 
 
 ## What you need
 
-- An SD card of 8 GB or more. Everything on it is erased. The system takes about 4.5 GB, and the rest holds your games.
+- An SD card of 8 GB or more, better 32 GB. The system has 10 GB of it and the rest holds your games (on cards under
+  about 12 GB they share one partition). Everything on the card is erased, except the games, saves and settings of a
+  TekNix card that has a home partition already: see [updates](../updates.md).
 - A computer with an SD card reader.
 - A program that writes images: [balenaEtcher](https://etcher.balena.io/) or
   [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (choose "Use custom") on Windows, macOS or Linux. Both
@@ -63,7 +65,7 @@ Is your device a later production run, and the screen stays dark? Try the same m
 ## 3. First start
 
 Put the card in the device's TF1/OS slot, the one the stock system starts from, and turn the device on. The first
-start takes a little longer than later ones, because the system grows to fill the card and makes its keys. Then
+start takes a little longer than later ones, because the system makes the partition for your games and its keys. Then
 SimpleMenu appears.
 
 ## Using it

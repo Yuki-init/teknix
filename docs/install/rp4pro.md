@@ -19,6 +19,7 @@ by fastboot.
 ## What you need
 
 - An SD card of 16 GB or more. Everything on it is erased. The system takes about 6 GB, and the rest holds your games.
+  To put a new image on a TekNix card and keep your games and saves, see [updates](../updates.md).
 - A computer with an SD card reader, a USB-C cable, and Android's platform tools (`adb` and `fastboot`), from
   [developer.android.com](https://developer.android.com/tools/releases/platform-tools).
 - A program that writes images: [balenaEtcher](https://etcher.balena.io/) or

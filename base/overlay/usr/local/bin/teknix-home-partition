@@ -13,6 +13,7 @@ set -euo pipefail
 LABEL=teknix-homepart                                       # not "teknix-home": that is the second card's (teknix-home-card)
 TYPE=933ac7e1-2eb4-4f13-b844-0e14e2aef915                   # GPT type "Linux home"
 MIN=$((1024 * 2048))                                        # the least /home gets, in sectors: 1 GiB
+STAMP=/var/lib/teknix/home-partition.new                    # this system is making /home's partition itself
 ROOTC=/etc/repart.d/50-root.conf HOMEC=/etc/repart.d/60-home.conf
 [ -f "$HOMEC" ] || exit 0
 uuid=$(sed -n 's/^UUID=//p' "$HOMEC"); gb=$(sed -n 's/^SizeMaxBytes=\([0-9]*\)G$/\1/p' "$ROOTC")
@@ -22,7 +23,7 @@ s=$(readlink -f "/sys/dev/block/$(stat -c %Hd:%Ld /)")
 [ -f "$s/partition" ] || exit 0
 disk=/dev/$(basename "${s%/*}"); sectors=$(cat "${s%/*}/size")
 home=$(($(cat "$s/start") + gb * 2097152))                  # where /home starts (512-byte sectors)
-sfdisk -d "$disk" 2>/dev/null | grep -qi "uuid=$uuid" && exit 0
+sfdisk -d "$disk" 2>/dev/null | grep -qi "uuid=$uuid" && { rm -f "$STAMP"; exit 0; }
 
 if [ $((home + MIN + 34)) -gt "$sectors" ]; then
   echo "$disk is too small for a home partition: everything stays on one"
@@ -32,7 +33,11 @@ if [ $((home + MIN + 34)) -gt "$sectors" ]; then
 fi
 
 eval "$(blkid -p -O $((home * 512)) -o export "$disk" 2>/dev/null | grep -E '^(TYPE|LABEL|FSBLOCKSIZE|FSLASTBLOCK)=[A-Za-z0-9_-]+$' | sed 's/^/fs_/')"
-[ "${fs_TYPE:-}" = ext4 ] && [ "${fs_LABEL:-}" = "$LABEL" ] || exit 0
+[ "${fs_TYPE:-}" = ext4 ] && [ "${fs_LABEL:-}" = "$LABEL" ] && [ ! -e "$STAMP" ] || {
+  # repart makes it now. It formats and fills the partition before it is in the table: should the power go in between,
+  # the stamp says at the next start that what is there is not a home to keep, but a half-made one to make again.
+  mkdir -p "${STAMP%/*}"; : > "$STAMP"; sync -f "$STAMP"; exit 0
+}
 size=$(((sectors - 34 - home + 1) / 8 * 8))                 # to the last sector GPT allows, in whole 4 KiB blocks
 if [ $((fs_FSLASTBLOCK * (fs_FSBLOCKSIZE / 512))) -gt "$size" ]; then
   # never format over it: no partition from repart either, and the system starts with its own /home
@@ -41,6 +46,6 @@ if [ $((fs_FSLASTBLOCK * (fs_FSBLOCKSIZE / 512))) -gt "$size" ]; then
 fi
 # the backup partition table belongs at the end of the card, not of the image
 sfdisk -q --no-reread --no-tell-kernel --relocate gpt-bak-std "$disk"
-echo "start=$home, size=$size, type=$TYPE, uuid=$uuid, name=$LABEL" | sfdisk -q --no-reread --force --append "$disk"
+echo "start=$home, size=$size, type=$TYPE, uuid=$uuid, name=$LABEL" | sfdisk -q --no-reread --force --wipe never --wipe-partitions never --append "$disk"
 [ -b "/dev/disk/by-partuuid/$uuid" ] || partx -u "$disk" || true
 echo "kept the home partition that was on $disk (sector $home)"

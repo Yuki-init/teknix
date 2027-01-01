@@ -10,7 +10,9 @@ games over both screens. PortMaster installs ports, and Wi-Fi, Bluetooth and upd
 
 ## What you need
 
-- An SD card of 8 GB or more. Everything on it is erased.
+- An SD card of 8 GB or more, better 32 GB. The system has 10 GB of it and the rest holds your games (on cards under
+  about 12 GB they share one partition). Everything on the card is erased, except the games, saves and settings of a
+  TekNix card that has a home partition already: see [updates](../updates.md).
 - A computer with an SD card reader. **To copy games you need a Linux computer** at least once: see Adding games.
 - A program that writes images: [balenaEtcher](https://etcher.balena.io/) or
   [Raspberry Pi Imager](https://www.raspberrypi.com/software/) (choose "Use custom"). Both take the `.img.xz` as it is.
@@ -30,7 +32,7 @@ Your computer may offer to format the card afterwards: say no, because that is t
 ## 2. First start
 
 Turn the device off, put the card in and turn it on. The first start takes a little longer than later ones, because the
-system grows to fill the card and makes its keys. Then ES-DE appears on the top screen.
+system makes the partition for your games and its keys. Then ES-DE appears on the top screen.
 
 ## Using it
 
