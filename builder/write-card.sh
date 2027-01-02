@@ -90,7 +90,7 @@ if [ $KEEP = 1 ] && [ "$ROOT_FS" = btrfs ]; then
     [ ! -f "$M/boot/teknix-system" ] || echo "NOTE: teknix-system on RP4BOOT chooses $(tr -d '\r\n' < "$M/boot/teknix-system"): delete that file to start $V"
   fi
   k() { ls "$1/usr/lib/modules" | xargs; }
-  [ "$(k "$M/old/system/$D")" = "$(k "$M/old/system/$V")" ] ||
+  [ -d "$M/old/system/$D/usr/lib/modules/$(k "$M/old/system/$V")" ] ||
     echo "NOTE: the new system is for another kernel ($(k "$M/old/system/$V"), was $(k "$M/old/system/$D")): flash out/$BOARD/teknix-$BOARD-boot_b.img to boot_b first"
   sync; echo "done: put the card in the device and power it on"; exit 0
 fi
