@@ -18,7 +18,8 @@ if [ -n "$PATCHES" ]; then
   W=$S-$F; HEAD=$(git -C "$S" rev-parse HEAD)
   # relative paths: the worktree works both in the box (/teknix) and on the host
   [ -e "$W/.git" ] || git -C "$S" worktree add -q --relative-paths --detach "$W" "$HEAD"
-  git -C "$W" checkout -q --detach "$HEAD"; git -C "$W" reset -q --hard; git -C "$W" clean -qfdx
+  # clear the last build's patches first: with them in place git will not move to another commit
+  git -C "$W" reset -q --hard; git -C "$W" clean -qfdx; git -C "$W" checkout -q --detach "$HEAD"
   # patch(1), not git apply: offsets and fuzz allowed, as the trees these patches come from (ROCKNIX) apply them
   for p in $PATCHES; do patch -d "$W" -p1 --forward --no-backup-if-mismatch -s < "$p" || { echo "patch does not apply: $p"; exit 1; }
     echo "patch: $(basename "$p")"; done
